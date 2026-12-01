@@ -161,6 +161,12 @@ export type RootStackParamList = {
   PolicyDetail: { policyId: string };
   /** Thông báo thật (từ nhật ký đơn) — có ở cả stack khách và stack gara. */
   Notifications: undefined;
+  /** Giá xăng dầu Việt Nam (VietFuel API) */
+  FuelPrices: undefined;
+  /** Danh sách tin tức từ RSS (lọc theo category nếu có) */
+  News: { category?: 'all' | 'automotive' | 'popular' | 'entertainment'; title?: string } | undefined;
+  /** Đọc chi tiết bài viết gốc qua WebView */
+  NewsDetail: { url: string; title: string; sourceName: string };
 };
 
 /** Tab của nhân viên gara ReFix. */

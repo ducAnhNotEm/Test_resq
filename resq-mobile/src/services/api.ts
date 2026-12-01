@@ -441,3 +441,25 @@ export const storeApi = {
   requestPlan: (plan: StorePlan, months: number, note = '') => api<StoreTierView>('POST', '/api/store/plan/request', { plan, months, note }),
   disputeReview: (reviewId: string, reason: string) => api<StoreTierView>('POST', `/api/store/reviews/${encodeURIComponent(reviewId)}/dispute`, { reason }),
 };
+
+export interface QBinSourceRef {
+  title: string;
+  filename: string;
+  pageNumber: number;
+  score: number;
+}
+
+export interface QBinChatResponse {
+  success: boolean;
+  reply: string;
+  sources: QBinSourceRef[];
+  mode: 'gemini_rag' | 'keyword_rag';
+}
+
+export const qbinApi = {
+  chat: (
+    message: string,
+    history: Array<{ sender: 'user' | 'ai'; text: string }>,
+    vehicle?: { name?: string; plate?: string } | null,
+  ) => api<QBinChatResponse>('POST', '/api/qbin/chat', { message, history, vehicle }, 25_000),
+};

@@ -139,19 +139,48 @@ tbody tr:last-child td { border-bottom: 0; }
 .chip.off { background: var(--surface-2); color: var(--muted); }
 
 /* ops map */
-.ops { display: grid; grid-template-columns: 1fr 340px; gap: 12px; height: calc(100vh - 110px); }
-.map { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); min-height: 320px; background: var(--surface-2); }
+.ops { display: grid; grid-template-columns: 1fr 340px; gap: 12px; height: calc(100vh - 110px); min-height: 460px; }
+.ops-map-col { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.map { border-radius: 12px; overflow: hidden; border: 1px solid var(--border); min-height: 320px; background: var(--surface-2); position: relative; }
+.ops-map-col .map { flex: 1; min-height: 0; height: 100%; width: 100%; }
 .map-missing { display: grid; place-items: center; height: 100%; color: var(--muted); padding: 20px; text-align: center; }
 .side-list { overflow: auto; display: grid; gap: 8px; align-content: start; }
 .order-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; }
 .order-card.sos { border-color: var(--critical); }
+.order-card.focused { border-color: var(--link); box-shadow: 0 0 0 2px rgba(42, 120, 214, .22); }
 .order-card .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.mk-staff { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800; }
+
+.mk-store { position: absolute; top: 0; left: 0; width: 36px; height: 44px; cursor: pointer; z-index: 2; user-select: none; will-change: transform; }
+.mk-store:hover { z-index: 7; }
+.mk-store .mk-pin-inner { position: relative; width: 36px; height: 44px; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); transition: transform .15s ease; transform-origin: bottom center; }
+.mk-store:hover .mk-pin-inner { transform: scale(1.08); }
+.mk-store-tag { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); background: #fff; color: #111827; border: 2px solid #16a34a; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 700; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 4px rgba(0,0,0,.22); pointer-events: none; }
+.mk-store.inactive .mk-store-tag { border-color: #dc2626; color: #991b1b; }
+.mk-store.repairing .mk-store-tag { border-color: #6b7280; color: #374151; }
+.mk-store-pin { width: 36px; height: 44px; display: block; }
+
+.chip.store-active { background: #dcfce7; color: #15803d; }
+.chip.store-inactive { background: #fee2e2; color: #b91c1c; }
+.chip.store-repairing { background: #e5e7eb; color: #374151; }
+.mk-staff { position: absolute; top: 0; left: 0; width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 2px 5px rgba(0,0,0,.35); display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 800; z-index: 3; will-change: transform; }
 .mk-staff.available { background: #0a7f3f; } .mk-staff.busy { background: #2a78d6; } .mk-staff.stale { background: #8f8e86; }
-.mk-order { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #eb6834; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-.mk-order.sos { background: #c81e1e; }
-.mk-veh { width: 30px; height: 30px; display: grid; place-items: center; }
+
+.mk-order { position: absolute; top: 0; left: 0; width: 40px; height: 48px; cursor: pointer; z-index: 5; user-select: none; will-change: transform; }
+.mk-order.focused { z-index: 8; }
+.mk-order .mk-pin-inner { position: relative; width: 40px; height: 48px; transform-origin: bottom center; }
+.mk-order.focused .mk-pin-inner { transform: scale(1.12); }
+.mk-order-tag { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); background: #ea580c; color: #fff; border: 2px solid #fff; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.32); pointer-events: none; }
+.mk-order.sos .mk-order-tag { background: #dc2626; }
+.mk-order-pin { width: 40px; height: 48px; display: block; filter: drop-shadow(0 3px 8px rgba(0,0,0,.42)); position: relative; z-index: 2; }
+.mk-order-pulse { position: absolute; bottom: -15px; left: 50%; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; background: rgba(234, 88, 12, .38); border: 2px solid rgba(234, 88, 12, .85); animation: resqBeacon 1.6s ease-out infinite; pointer-events: none; z-index: 1; }
+.mk-order.sos .mk-order-pulse { background: rgba(220, 38, 38, .42); border-color: rgba(220, 38, 38, .92); }
+.mk-order.focused .mk-order-pulse { width: 40px; height: 40px; bottom: -20px; margin-left: -20px; animation-duration: 1.15s; }
+@keyframes resqBeacon { 0% { transform: scale(.45); opacity: .95; } 100% { transform: scale(1.9); opacity: 0; } }
+.mk-veh { position: absolute; top: 0; left: 0; width: 30px; height: 30px; display: grid; place-items: center; will-change: transform; }
 .mk-veh span { width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 22px solid #2a78d6; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.map-popup { color: #111827; font-size: 12px; line-height: 1.4; max-width: 240px; }
+.map-popup b { font-size: 13px; }
+.map-popup .btn { margin-top: 6px; padding: 4px 8px; font-size: 12px; background: #fff; color: #111827; border-color: #d1d5db; }
 .map-tools { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
 
 /* drawer + modal */
@@ -201,13 +230,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .thumbs figcaption { font-size: 10px; color: var(--muted, #64748b); }
 .pending-addr { background: var(--info-bg); padding: 8px 10px; border-radius: 8px; margin-top: 6px; }
 
-/* ---- gói Premium + trang "Trang chủ app" ---- */
+/* ---- gói Premium ---- */
 .chip.plan-premium { background: var(--warning-bg); color: var(--warning); }
 .chip.role-garage { background: var(--info-bg); color: var(--link); }
-.home-form { display: grid; gap: 14px; max-width: 860px; }
-.home-form h2 { margin: 0 0 8px; font-size: 16px; }
-.home-form table input { width: 100%; }
-.home-form .promo { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; display: grid; gap: 8px; }
 
 /* ---- SOS khẩn cấp ---- */
 .view-wrap { min-width: 0; display: flex; flex-direction: column; }
@@ -221,6 +246,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .sos-layout tr[data-id] { cursor: pointer; }
 .sos-layout tr.selected { background: var(--surface-2); }
 .sos-row-open td:first-child { box-shadow: inset 4px 0 0 var(--critical); }
+.sos-detail { min-width: 0; }
 .sos-detail h2 { margin: 0 0 4px; font-size: 18px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sos-detail h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
 .sos-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
@@ -228,6 +254,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .sos-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 700px) { .sos-grid { grid-template-columns: 1fr; } }
 .sos-block { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+.sos-loc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.sos-loc-head h3 { margin: 0; }
+.sos-loc-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sos-map { height: 260px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); position: relative; }
+.sos-loc-caption { margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sos-block textarea { width: 100%; font: 12px/1.5 ui-monospace, monospace; }
 .sos-block .actions { margin-top: 6px; align-items: center; }
 .sos-block .actions input { flex: 1; min-width: 180px; }

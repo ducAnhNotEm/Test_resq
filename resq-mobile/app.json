@@ -31,7 +31,8 @@
           "photosPermission": "ResQ cần truy cập ảnh để bạn tải ảnh cửa hàng (gara đối tác).",
           "cameraPermission": "ResQ cần camera để bạn chụp ảnh cửa hàng (gara đối tác)."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {

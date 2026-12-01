@@ -41,7 +41,21 @@ const statusChip = (s) => `<span class="chip ${esc(s)}">${esc(STATUS[s] ?? s)}</
 const sosChip = (o) => o.priority === 'sos' ? `<span class="chip sos">SOS${o.injured ? ' · bị thương' : ''}</span>` : '';
 
 // ======================= API =======================
-const state = { token: sessionStorage.getItem('resq.token'), me: null, config: null, ws: null, wsTimer: null, live: { orders: new Map(), presences: new Map(), frames: new Map(), routes: new Map() } };
+const state = {
+  token: sessionStorage.getItem('resq.token'),
+  me: null,
+  config: null,
+  ws: null,
+  wsTimer: null,
+  autoFocusOrder: true,
+  pendingFocus: null,
+  live: { orders: new Map(), stores: new Map(), presences: new Map(), frames: new Map(), routes: new Map() },
+};
+
+const validLngLatPair = (lng, lat) =>
+  Number.isFinite(lng) && Number.isFinite(lat)
+  && !(Math.abs(lng) < 1e-6 && Math.abs(lat) < 1e-6)
+  && Math.abs(lng) <= 180 && Math.abs(lat) <= 90;
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -164,8 +178,15 @@ const listeners = new Set();
 const emit = (what) => listeners.forEach(l => l(what));
 function onOrderUpdate(o) {
   const prev = state.live.orders.get(o.id);
+  const hadValidPrevPos = prev && validLngLatPair(prev.location?.lng, prev.location?.lat);
+  const hasValidPos = validLngLatPair(o.location?.lng, o.location?.lat);
   if (['completed', 'cancelled'].includes(o.status)) { state.live.orders.delete(o.id); state.live.frames.delete(o.id); state.live.routes.delete(o.id); }
-  else state.live.orders.set(o.id, o);
+  else {
+    state.live.orders.set(o.id, o);
+    if ((!prev || !hadValidPrevPos) && hasValidPos && (o.status === 'requested' || !prev)) {
+      state.pendingFocus = { id: o.id, force: false };
+    }
+  }
   if (!prev && o.status === 'requested') toast(`Đơn mới ${o.id}${o.priority === 'sos' ? ' — SOS' : ''}`);
   emit('order');
   if (drawerOrderId === o.id) openOrder(o.id, true);
@@ -185,7 +206,7 @@ function route() {
   if (cleanup) { cleanup(); cleanup = null; }
   const view = $('#view');
   view.innerHTML = '';
-  const pages = { overview: pageOverview, ops: pageOps, orders: pageOrders, stores: pageStores, users: pageUsers, home: pageHome, sos: pageSos };
+  const pages = { overview: pageOverview, ops: pageOps, orders: pageOrders, stores: pageStores, users: pageUsers, sos: pageSos };
   cleanup = (pages[name] ?? pageOverview)(view) ?? null;
 }
 window.addEventListener('hashchange', () => { if (state.me) route(); });
@@ -307,23 +328,88 @@ function makeMap(el, center = [105.8342, 21.0278], zoom = 12) {
 }
 const emptyFC = () => ({ type: 'FeatureCollection', features: [] });
 
+const REPAIRING_ORDER_STATUSES = new Set(['assigned', 'enroute', 'arrived', 'in_service']);
+
+function storeVisualState(s, repairingByStore) {
+  const activeOrders = repairingByStore.get(s.id);
+  if (activeOrders?.length) {
+    return {
+      cls: 'repairing',
+      label: 'Đang đi sửa',
+      detail: `Đơn ${activeOrders.map(o => o.id).join(', ')}`,
+      orderId: activeOrders[0].id,
+    };
+  }
+  const active = !!s.active && s.status === 'active'
+    && (s.dutyMode === 'schedule' || (s.dutyMode === 'manual' && (s.onDuty ?? 0) > 0));
+  if (active) {
+    return {
+      cls: 'active',
+      label: 'Hoạt động',
+      detail: s.dutyMode === 'schedule' ? 'Đang trong giờ mở cửa' : `${s.onDuty} nhân viên đang trực`,
+      orderId: null,
+    };
+  }
+  const reason = s.status === 'pending' ? 'Chờ duyệt'
+    : s.status === 'suspended' || !s.active ? 'Ngừng hoạt động / đã khóa'
+    : s.dutyMode === 'paused' ? 'Đang tạm ngưng'
+    : s.dutyMode === 'closed' ? 'Ngoài giờ làm việc'
+    : 'Chưa có nhân viên trực';
+  return { cls: 'inactive', label: 'Không hoạt động', detail: reason, orderId: null };
+}
+
+const STORE_PIN_COLOR = { active: '#16a34a', inactive: '#dc2626', repairing: '#6b7280' };
+
+function storePinHtml(s, st) {
+  const fill = STORE_PIN_COLOR[st.cls] ?? '#6b7280';
+  return `<div class="mk-pin-inner"><span class="mk-store-tag">${esc(s.name)}</span><svg class="mk-store-pin" viewBox="0 0 36 44" aria-hidden="true">
+    <path d="M18 1.5C9.4 1.5 2.5 8.4 2.5 17c0 11 13.1 24 14.8 25.7a1 1 0 0 0 1.4 0C20.4 41 33.5 28 33.5 17 33.5 8.4 26.6 1.5 18 1.5z" fill="${fill}" stroke="#ffffff" stroke-width="2.5"/>
+    <path d="M22.7 13.3a4.2 4.2 0 0 1-5.5 4.9l-4.6 4.6a1.4 1.4 0 1 1-2-2l4.6-4.6a4.2 4.2 0 0 1 4.9-5.5l-2.3 2.3 1.7 1.7 2.3-2.3a4.2 4.2 0 0 1 .9.9z" fill="#ffffff"/>
+  </svg></div>`;
+}
+
+function pinBadgeHtml(badge, fill = '#dc2626') {
+  return `<div class="mk-pin-inner"><div class="mk-order-pulse"></div><span class="mk-order-tag">${esc(badge)}</span><svg class="mk-order-pin" viewBox="0 0 40 48" aria-hidden="true">
+    <path d="M20 1.5C10.3 1.5 2.5 9.3 2.5 19c0 12.2 14.5 26 16.6 27.9a1.3 1.3 0 0 0 1.8 0C23 45 37.5 31.2 37.5 19 37.5 9.3 29.7 1.5 20 1.5z" fill="${fill}" stroke="#ffffff" stroke-width="2.8"/>
+    <circle cx="20" cy="18.5" r="8.5" fill="#ffffff"/>
+    <path d="M20 13.5v6m0 3.2h.01" stroke="${fill}" stroke-width="2.6" stroke-linecap="round"/>
+  </svg></div>`;
+}
+
+function orderPinHtml(o) {
+  const fill = o.priority === 'sos' ? '#dc2626' : '#ea580c';
+  const badge = o.priority === 'sos' ? `SOS · ${o.id}` : `Cứu hộ · ${o.id}`;
+  return pinBadgeHtml(badge, fill);
+}
+
 function pageOps(view) {
   view.innerHTML = `
-    <div class="page-head"><div><h1>Bản đồ điều hành</h1><div class="muted small">Vị trí nhân viên gara, đơn đang mở và xe đang chạy — cập nhật trực tiếp</div></div></div>
+    <div class="page-head"><div><h1>Bản đồ điều hành</h1><div class="muted small">Điểm gara trong cơ sở dữ liệu, đơn cứu hộ và xe đang chạy — cập nhật trực tiếp</div></div></div>
     <div class="ops">
-      <div>
+      <div class="ops-map-col">
         <div class="map-tools">
+          <label style="display:flex;flex-direction:row;gap:6px;align-items:center"><input type="checkbox" id="autoFocus" style="width:auto" ${state.autoFocusOrder ? 'checked' : ''}> Tự phóng tới đơn mới</label>
+          <button type="button" class="btn small" id="fitAll">Toàn cảnh</button>
           <label style="display:flex;flex-direction:row;gap:6px;align-items:center"><input type="checkbox" id="heat" style="width:auto"> Bản đồ nhiệt sự cố 30 ngày</label>
-          <span class="chip" style="background:var(--good-bg);color:var(--good)">Gara sẵn sàng</span>
-          <span class="chip enroute">Gara đang làm đơn</span>
-          <span class="chip off">Mất tín hiệu &gt; 5 phút</span>
+          <span class="chip store-active">Hoạt động</span>
+          <span class="chip store-inactive">Không hoạt động</span>
+          <span class="chip store-repairing">Đang đi sửa</span>
+          <span class="chip" style="background:var(--critical-bg);color:var(--critical)">Đơn cứu hộ</span>
         </div>
-        <div class="map" id="opsMap" style="height:calc(100% - 36px)"></div>
+        <div class="map" id="opsMap"></div>
       </div>
       <div class="side-list" id="opsList"></div>
     </div>`;
-  const map = makeMap($('#opsMap'));
-  const markers = { staff: new Map(), order: new Map(), veh: new Map() };
+  const mapEl = $('#opsMap');
+  const map = makeMap(mapEl);
+  const ro = map && window.ResizeObserver ? new ResizeObserver(() => map.resize()) : null;
+  if (ro && mapEl) ro.observe(mapEl);
+  if (map) requestAnimationFrame(() => map.resize());
+  const markers = { store: new Map(), staff: new Map(), order: new Map(), veh: new Map() };
+  let mapLoaded = false;
+  let focusedOrderId = null;
+  let orderPopup = null;
+  let storePopup = null;
   // XE TẢI CỨU HỘ 3D (towtruck3d.js — cùng mô hình với app). Three.js tải song song: chưa xong / WebGL lỗi → mũi tên 2D.
   let truck3d = null;
   const use3d = () => !!(truck3d && truck3d.ready());
@@ -333,32 +419,99 @@ function pageOps(view) {
   };
   const truckTimer = setInterval(() => { tryTruck(); if (truck3d) { clearInterval(truckTimer); render(); } }, 500);
 
+  const loadStores = async () => {
+    const stores = await api('GET', '/api/admin/stores');
+    state.live.stores = new Map(stores.map(s => [s.id, s]));
+  };
+
   const load = guard(async () => {
-    const live = await api('GET', '/api/admin/live');
+    const [live] = await Promise.all([api('GET', '/api/admin/live'), loadStores()]);
     state.live.orders = new Map(live.orders.map(o => [o.id, o]));
     state.live.presences = new Map(live.presences.map(p => [p.userId, p]));
     for (const m of live.telemetry) onTelemetry(m);
     render();
   });
 
-  function syncMarkers(kind, items, keyOf, build, posOf) {
+  function syncMarkers(kind, items, keyOf, build, posOf, onClickOf, anchor = 'center') {
     if (!map) return;
     const seen = new Set();
     for (const it of items) {
       const k = keyOf(it); seen.add(k);
+      const fresh = build(it);
       let mk = markers[kind].get(k);
-      if (!mk) { mk = new goongjs.Marker({ element: build(it) }).setLngLat(posOf(it)).addTo(map); markers[kind].set(k, mk); }
-      else { mk.setLngLat(posOf(it)); const fresh = build(it); mk.getElement().className = fresh.className; mk.getElement().innerHTML = fresh.innerHTML; mk.getElement().title = fresh.title; }
+      if (!mk) {
+        fresh.dataset.sig = fresh.innerHTML;
+        mk = new goongjs.Marker({ element: fresh, anchor }).setLngLat(posOf(it)).addTo(map);
+        markers[kind].set(k, mk);
+      } else {
+        mk.setLngLat(posOf(it));
+        const el = mk.getElement();
+        // Giữ nguyên class định vị của Goong/Mapbox (mapboxgl-marker*) để marker luôn bám cứng vào tọa độ khi zoom/pan.
+        const keep = [...el.classList].filter(c => c.startsWith('mapboxgl-') || c.startsWith('goongjs-'));
+        el.className = [...keep, ...fresh.classList].join(' ');
+        if (el.dataset.sig !== fresh.innerHTML) {
+          el.innerHTML = fresh.innerHTML;
+          el.dataset.sig = fresh.innerHTML;
+        }
+        if (el.title !== fresh.title) el.title = fresh.title;
+      }
+      mk.getElement().onclick = onClickOf ? (e) => { e.stopPropagation(); onClickOf(it); } : null;
     }
     for (const [k, mk] of markers[kind]) if (!seen.has(k)) { mk.remove(); markers[kind].delete(k); }
+  }
+
+  function showStorePopup(s, st) {
+    if (!map || !Array.isArray(s.pos) || !validLngLatPair(s.pos[0], s.pos[1])) return;
+    storePopup?.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'map-popup';
+    wrap.innerHTML = `
+      <div><b>${esc(s.name)}</b></div>
+      <div style="margin:4px 0"><span class="chip store-${st.cls}">${esc(st.label)}</span></div>
+      <div>${esc(st.detail)}</div>
+      <div style="color:#4b5563;margin-top:4px">${esc(s.address || 'Chưa có địa chỉ')}${s.phone ? ` · ${esc(s.phone)}` : ''}</div>
+      ${st.orderId ? `<button type="button" class="btn" data-open-order="${esc(st.orderId)}">Xem đơn ${esc(st.orderId)}</button>` : ''}`;
+    const btn = wrap.querySelector('[data-open-order]');
+    if (btn) btn.onclick = () => openOrder(btn.dataset.openOrder);
+    storePopup = new goongjs.Popup({ offset: [0, -48], closeButton: true }).setLngLat(s.pos).setDOMContent(wrap).addTo(map);
+  }
+
+  function focusOrder(o, { openPopup = true } = {}) {
+    if (!o || !validLngLatPair(o.location?.lng, o.location?.lat)) return;
+    focusedOrderId = o.id;
+    $('#opsList')?.querySelectorAll('.order-card').forEach(c => c.classList.toggle('focused', c.dataset.id === o.id));
+    for (const [id, mk] of markers.order) mk.getElement().classList.toggle('focused', id === o.id);
+    if (!map || !mapLoaded) return;
+    map.flyTo({ center: [o.location.lng, o.location.lat], zoom: Math.max(map.getZoom(), 15.5), speed: 1.35, essential: true });
+    if (openPopup) {
+      orderPopup?.remove();
+      const wrap = document.createElement('div');
+      wrap.className = 'map-popup';
+      wrap.innerHTML = `
+        <div><b>${esc(o.id)}</b> ${statusChip(o.status)} ${sosChip(o)}</div>
+        <div style="margin-top:3px">${esc(ISSUE[o.issue] ?? o.issue)} · ${esc(o.customer.name)}</div>
+        <div style="color:#4b5563;margin-top:3px">${esc(o.address || `${o.location.lat.toFixed(5)}, ${o.location.lng.toFixed(5)}`)}</div>
+        <button type="button" class="btn" data-detail="1">Chi tiết / Điều phối</button>`;
+      wrap.querySelector('[data-detail]').onclick = () => openOrder(o.id);
+      orderPopup = new goongjs.Popup({ offset: [0, -54], closeButton: true }).setLngLat([o.location.lng, o.location.lat]).setDOMContent(wrap).addTo(map);
+    }
   }
 
   function render() {
     const orders = [...state.live.orders.values()].sort((a, b) => (b.priority === 'sos') - (a.priority === 'sos') || a.createdAt - b.createdAt);
     const busy = new Set(orders.map(o => o.staff?.id).filter(Boolean));
+    const repairingByStore = new Map();
+    for (const o of orders) {
+      if (o.store?.id && REPAIRING_ORDER_STATUSES.has(o.status)) {
+        const list = repairingByStore.get(o.store.id) ?? [];
+        list.push(o);
+        repairingByStore.set(o.store.id, list);
+      }
+    }
+
     $('#opsList').innerHTML = orders.length ? orders.map(o => {
       const f = state.live.frames.get(o.id);
-      return `<div class="order-card ${o.priority === 'sos' ? 'sos' : ''}" data-id="${esc(o.id)}">
+      return `<div class="order-card ${o.priority === 'sos' ? 'sos' : ''} ${o.id === focusedOrderId ? 'focused' : ''}" data-id="${esc(o.id)}">
         <div class="top"><b class="mono">${esc(o.id)}</b>${statusChip(o.status)}</div>
         <div>${sosChip(o)} ${virtualChip(o)} ${esc(ISSUE[o.issue] ?? o.issue)} · ${esc(o.customer.name)}</div>
         ${o.store ? `<div class="small">Gara ReFix: ${esc(o.store.name)}</div>` : ''}
@@ -367,14 +520,52 @@ function pageOps(view) {
         ${o.hold ? `<div class="small" style="color:var(--warning)">⚠ ${esc(o.hold.message)}</div>` : ''}
         <div class="muted small">Tạo ${ago(o.createdAt)}</div></div>`;
     }).join('') : '<div class="empty card">Không có đơn nào đang mở.</div>';
-    $('#opsList').querySelectorAll('.order-card').forEach(c => c.onclick = () => openOrder(c.dataset.id));
+    $('#opsList').querySelectorAll('.order-card').forEach(c => c.onclick = () => {
+      const o = state.live.orders.get(c.dataset.id);
+      if (o) focusOrder(o);
+      openOrder(c.dataset.id);
+    });
     if (!map) return;
 
-    syncMarkers('order', orders, o => o.id, o => { const e = document.createElement('div'); e.className = `mk-order ${o.priority === 'sos' ? 'sos' : ''}`; e.title = `${o.id} · ${STATUS[o.status]}`; e.onclick = () => openOrder(o.id); return e; }, o => [o.location.lng, o.location.lat]);
+    const validStores = [...state.live.stores.values()].filter(s => Array.isArray(s.pos) && validLngLatPair(s.pos[0], s.pos[1]));
+    syncMarkers(
+      'store',
+      validStores,
+      s => s.id,
+      s => {
+        const st = storeVisualState(s, repairingByStore);
+        const e = document.createElement('div');
+        e.className = `mk-store ${st.cls}`;
+        e.innerHTML = storePinHtml(s, st);
+        e.title = `${s.name} · ${st.label} (${st.detail})`;
+        return e;
+      },
+      s => s.pos,
+      s => showStorePopup(s, storeVisualState(s, repairingByStore)),
+      'bottom',
+    );
+
+    const validOrders = orders.filter(o => validLngLatPair(o.location?.lng, o.location?.lat));
+    syncMarkers(
+      'order',
+      validOrders,
+      o => o.id,
+      o => {
+        const e = document.createElement('div');
+        e.className = `mk-order ${o.priority === 'sos' ? 'sos' : ''} ${o.id === focusedOrderId ? 'focused' : ''}`;
+        e.innerHTML = orderPinHtml(o);
+        e.title = `${o.id} · ${STATUS[o.status]}`;
+        return e;
+      },
+      o => [o.location.lng, o.location.lat],
+      o => { focusOrder(o); openOrder(o.id); },
+      'bottom',
+    );
+
     const now = Date.now();
     // nhân viên gara đang có xe chạy trực tiếp đã hiện bằng mũi tên xe → không vẽ thêm chấm vị trí
     const driving = new Set([...state.live.frames.keys()].map(id => state.live.orders.get(id)?.staff?.id).filter(Boolean));
-    syncMarkers('staff', [...state.live.presences.values()].filter(p => !driving.has(p.userId)), p => p.userId, p => {
+    syncMarkers('staff', [...state.live.presences.values()].filter(p => !driving.has(p.userId) && Array.isArray(p.pos) && validLngLatPair(p.pos[0], p.pos[1])), p => p.userId, p => {
       const e = document.createElement('div');
       const stale = now - p.updatedAt > 5 * 60_000;
       e.className = `mk-staff ${stale ? 'stale' : busy.has(p.userId) ? 'busy' : p.available ? 'available' : 'stale'}`;
@@ -390,13 +581,43 @@ function pageOps(view) {
     }
     syncMarkers('veh', frames, f => f.orderId, f => {
       const e = document.createElement('div'); e.className = use3d() ? 'mk-veh is3d' : 'mk-veh'; e.title = `${f.simulated ? 'XE ẢO · ' : ''}Xe đơn ${f.orderId} · ${f.speedMps != null ? Math.round(f.speedMps * 3.6) + ' km/h' : ''}${f.timeScale ? ` · tua nhanh ×${f.timeScale}` : ''}`;
-      e.innerHTML = `<span style="transform:rotate(${f.heading ?? 0}deg)"></span>`; e.onclick = () => openOrder(f.orderId); return e;
-    }, f => f.pos);
+      e.innerHTML = `<span style="transform:rotate(${f.heading ?? 0}deg)"></span>`; return e;
+    }, f => f.pos, f => openOrder(f.orderId));
     const src = map.getSource('routes');
     if (src) src.setData({ type: 'FeatureCollection', features: [...state.live.routes.entries()].filter(([id]) => state.live.orders.has(id)).map(([id, r]) => ({ type: 'Feature', properties: { id }, geometry: { type: 'LineString', coordinates: r.coords } })) });
+
+    if (mapLoaded && state.pendingFocus) {
+      const { id, force } = state.pendingFocus;
+      const target = state.live.orders.get(id);
+      if (target) {
+        state.pendingFocus = null;
+        if ((force || state.autoFocusOrder) && validLngLatPair(target.location?.lng, target.location?.lat)) {
+          focusOrder(target);
+        }
+      }
+    }
   }
 
+  $('#autoFocus').onchange = (e) => { state.autoFocusOrder = e.target.checked; };
+  $('#fitAll').onclick = () => {
+    if (!map) return;
+    const pts = [];
+    for (const s of state.live.stores.values()) if (Array.isArray(s.pos) && validLngLatPair(s.pos[0], s.pos[1])) pts.push(s.pos);
+    for (const o of state.live.orders.values()) if (validLngLatPair(o.location?.lng, o.location?.lat)) pts.push([o.location.lng, o.location.lat]);
+    if (pts.length >= 2) {
+      const b = new goongjs.LngLatBounds();
+      pts.forEach(p => b.extend(p));
+      map.fitBounds(b, { padding: 60, maxZoom: 15, duration: 700 });
+    } else if (pts.length === 1) {
+      map.flyTo({ center: pts[0], zoom: 14.5, essential: true });
+    } else {
+      map.flyTo({ center: [105.8342, 21.0278], zoom: 12, essential: true });
+    }
+  };
+
   if (map) map.on('load', () => {
+    mapLoaded = true;
+    map.resize();
     map.addSource('routes', { type: 'geojson', data: emptyFC() });
     map.addLayer({ id: 'routes-casing', type: 'line', source: 'routes', paint: { 'line-color': '#ffffff', 'line-width': 7 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
     map.addLayer({ id: 'routes', type: 'line', source: 'routes', paint: { 'line-color': '#2a78d6', 'line-width': 4 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
@@ -416,8 +637,19 @@ function pageOps(view) {
   const onLive = () => render();
   listeners.add(onLive);
   load();
-  const tick = setInterval(render, 15_000);        // làm mới nhãn "x giây trước" / màu mất tín hiệu
-  return () => { listeners.delete(onLive); clearInterval(tick); clearInterval(truckTimer); truck3d?.clear(); map?.remove(); };
+  const tick = setInterval(() => {
+    loadStores().then(render).catch(() => render());
+  }, 15_000);        // làm mới trạng thái gara + nhãn thời gian / màu mất tín hiệu
+  return () => {
+    listeners.delete(onLive);
+    clearInterval(tick);
+    clearInterval(truckTimer);
+    ro?.disconnect();
+    orderPopup?.remove();
+    storePopup?.remove();
+    truck3d?.clear();
+    map?.remove();
+  };
 }
 
 // ======================= ĐƠN CỨU HỘ =======================
@@ -515,6 +747,7 @@ async function openOrder(id, refresh = false) {
         ${o.rating ? `<dt>Đánh giá</dt><dd>${'★'.repeat(o.rating)}${'☆'.repeat(5 - o.rating)}</dd>` : ''}
       </dl>
       <div class="actions">
+        ${active && validLngLatPair(o.location?.lng, o.location?.lat) ? '<button class="btn" id="aFocusMap">📍 Xem trên bản đồ</button>' : ''}
         ${active && ['requested', 'assigned'].includes(o.status) ? '<button class="btn primary" id="aAssign">Điều phối gara…</button>' : ''}
         ${active && ['assigned', 'enroute'].includes(o.status) ? '<button class="btn" id="aUnassign">Rút đơn khỏi gara</button>' : ''}
         ${o.status === 'arrived' ? '<button class="btn" id="aStart">Bắt đầu hỗ trợ</button>' : ''}
@@ -528,6 +761,11 @@ async function openOrder(id, refresh = false) {
       <div><h2>Nhật ký</h2><ul class="timeline">${events.map(e => `<li><b>${esc(EVENT[e.type] ?? e.type)}</b> <span class="muted small">· ${fmtTime(e.at)} · ${esc(ACTOR[e.actorRole] ?? e.actorRole)}</span>${e.data?.reason ? `<div class="muted small">${esc(e.data.reason)}</div>` : ''}${e.data?.message ? `<div class="muted small">${esc(e.data.message)}</div>` : ''}${e.data?.to ? `<div class="muted small">${esc(e.data.from ?? '—')} → ${esc(e.data.to)}</div>` : ''}${e.data?.staffName ? `<div class="muted small">→ ${esc(e.data.staffName)}${e.data.storeName ? ` · xuất phát từ ${esc(e.data.storeName)}` : ''}${e.data.virtualDrive ? ' · xe ảo' : ''}</div>` : ''}</li>`).join('')}</ul></div>`;
     $('#closeDrawer').onclick = closeDrawer;
     const act = (sel, fn) => { const b = $(sel, d); if (b) b.onclick = guard(fn); };
+    act('#aFocusMap', () => {
+      state.pendingFocus = { id: o.id, force: true };
+      if ((location.hash.replace('#/', '') || 'overview').split('?')[0] === 'ops') emit('order');
+      else location.hash = '#/ops';
+    });
     act('#aAssign', () => showStoreOptions(o));
     act('#aUnassign', async () => { const r = prompt('Lý do rút đơn (xe hỏng, gara mất liên lạc…)'); if (r === null) return; await api('POST', `/api/admin/orders/${o.id}/unassign`, { reason: r }); toast('Đã đưa đơn về hàng chờ'); });
     act('#aStart', async () => { await api('POST', `/api/orders/${o.id}/start`); });
@@ -819,81 +1057,6 @@ function userModal(u, done) {
   };
 }
 
-// ======================= TRANG CHỦ APP (giá xăng, khuyến mãi) =======================
-const FUELS = ['RON 95-III', 'E5 RON 92', 'Dầu DO 0,05S', 'Dầu DO 0,001S'];
-function pageHome(view) {
-  view.innerHTML = `
-    <div class="page-head"><div><h1>Trang chủ ứng dụng</h1><div class="muted small">Nội dung khách thấy trên Trang chủ. Để trống = app ẩn hẳn khối đó (không hiện số liệu mẫu).</div></div></div>
-    <form id="hf" class="home-form">
-      <section class="card"><h2>Giá xăng</h2>
-        <p class="muted small" id="gasInfo"></p>
-        <div class="table-wrap"><table><thead><tr><th>Nhiên liệu</th><th>Giá (đồng)</th><th>Đơn vị</th></tr></thead><tbody id="gasRows"></tbody></table></div>
-        <p class="muted small">Để trống cả 4 giá = tắt khối giá xăng. Giá quá cũ sẽ tự ẩn trên app — hãy cập nhật sau mỗi kỳ điều chỉnh giá.</p>
-      </section>
-      <section class="card"><h2>Khuyến mãi / thông báo <span class="muted small">(tối đa 5, app hiện 3 mục đầu)</span></h2>
-        <div id="promoRows"></div>
-        <button type="button" class="btn small" id="addPromo">+ Thêm khuyến mãi</button>
-      </section>
-      <p class="error" id="herr"></p>
-      <div class="actions"><button class="btn primary" type="submit">Lưu nội dung</button> <span class="muted small" id="savedAt"></span></div>
-    </form>`;
-  let promos = [];
-  const readPromos = () => {
-    promos = [...$('#promoRows').querySelectorAll('fieldset.promo')].map(fs => {
-      const v = (k) => fs.querySelector(`[data-k="${k}"]`).value.trim();
-      return { id: promos[Number(fs.dataset.i)]?.id, title: v('title'), body: v('body'), ctaLabel: v('ctaLabel') || null, ctaUrl: v('ctaUrl') || null, expiresAt: dateToVnEnd(v('expiresAt')) };
-    });
-  };
-  const renderPromos = () => {
-    $('#promoRows').innerHTML = promos.length ? promos.map((p, i) => `<fieldset class="promo" data-i="${i}">
-      <div class="row2"><label>Tiêu đề<input data-k="title" maxlength="80" required value="${esc(p.title)}"></label>
-        <label>Hết hạn (để trống = không hết hạn)<input data-k="expiresAt" type="date" value="${esc(vnDate(p.expiresAt))}"></label></div>
-      <label>Nội dung<textarea data-k="body" maxlength="200" rows="2">${esc(p.body)}</textarea></label>
-      <div class="row2"><label>Nhãn nút<input data-k="ctaLabel" maxlength="30" placeholder="vd: Xem chi tiết" value="${esc(p.ctaLabel)}"></label>
-        <label>Link (https://…)<input data-k="ctaUrl" type="url" maxlength="500" pattern="https://.*" placeholder="https://" value="${esc(p.ctaUrl)}"></label></div>
-      ${p.expiresAt && p.expiresAt < Date.now() ? '<p class="muted small">Đã hết hạn — app không hiển thị.</p>' : ''}
-      <button type="button" class="btn small danger" data-del="${i}">Xóa</button></fieldset>`).join('')
-      : '<p class="muted small">Chưa có khuyến mãi — app ẩn khối "Dành cho bạn".</p>';
-    $('#promoRows').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { readPromos(); promos.splice(Number(b.dataset.del), 1); renderPromos(); });
-  };
-  const show = (c) => {
-    const items = new Map((c.gas?.items ?? []).map(x => [x.label, x]));
-    const extra = (c.gas?.items ?? []).filter(x => !FUELS.includes(x.label)).map(x => x.label);
-    $('#gasRows').innerHTML = [...FUELS, ...extra].slice(0, 4).map(label => {
-      const it = items.get(label);
-      return `<tr><td><input data-g="label" value="${esc(label)}" maxlength="40"></td>
-        <td><input data-g="price" type="number" min="1" max="200000" step="1" value="${it ? it.price : ''}" placeholder="vd: 23150"></td>
-        <td><input data-g="unit" maxlength="20" value="${esc(it?.unit ?? 'đ/lít')}"></td></tr>`;
-    }).join('');
-    const age = c.gas ? (Date.now() - c.gas.updatedAt) / 86_400_000 : null;
-    $('#gasInfo').innerHTML = c.gas
-      ? `Giá cập nhật lúc <b>${fmtTime(c.gas.updatedAt)}</b>${age > c.gasMaxAgeDays ? ` — <b style="color:var(--critical)">đã quá ${c.gasMaxAgeDays} ngày, app đang ẩn khối giá xăng</b>` : ''}`
-      : 'Chưa nhập giá — app không hiện khối giá xăng.';
-    promos = c.promos.map(p => ({ ...p }));
-    renderPromos();
-    $('#savedAt').textContent = c.updatedAt ? `Lưu lần cuối ${fmtTime(c.updatedAt)}` : '';
-  };
-  $('#addPromo').onclick = () => {
-    readPromos();
-    if (promos.length >= 5) return toast('Tối đa 5 khuyến mãi', true);
-    promos.push({ title: '', body: '', ctaLabel: '', ctaUrl: '', expiresAt: null });
-    renderPromos();
-  };
-  $('#hf').onsubmit = async (e) => {
-    e.preventDefault();
-    readPromos();
-    const items = [...$('#gasRows').querySelectorAll('tr')].map(tr => {
-      const g = (k) => tr.querySelector(`[data-g="${k}"]`).value.trim();
-      return { label: g('label'), price: g('price') === '' ? null : Number(g('price')), unit: g('unit') || 'đ/lít' };
-    }).filter(x => x.price != null);
-    try {
-      const saved = await api('PUT', '/api/admin/home-content', { gas: { items }, promos });
-      $('#herr').textContent = ''; show(saved); toast('Đã lưu nội dung Trang chủ');
-    } catch (err) { $('#herr').textContent = err.message; }
-  };
-  guard(async () => show(await api('GET', '/api/admin/home-content')))();
-}
-
 // ======================= SOS KHẨN CẤP =======================
 // SOS đi thẳng tới tổng đài (không phải đơn gara). Quy trình gợi ý: Tiếp nhận → gọi nạn nhân → báo 115 nếu có nguy
 // hiểm / bị thương → báo người thân → điều cứu hộ nếu cần kéo / sửa xe → đóng kèm kết quả. Mọi bước được ghi nhật ký,
@@ -1056,6 +1219,46 @@ function onSosMessage(s) {
   emit('sos');
 }
 
+function accuracyCircleFC(lng, lat, radiusM) {
+  if (!validLngLatPair(lng, lat) || !(radiusM > 0)) return emptyFC();
+  const r = Math.min(radiusM, 5000);
+  const dLat = r / 111_320;
+  const dLng = r / (111_320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  const ring = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    ring.push([lng + Math.cos(a) * dLng, lat + Math.sin(a) * dLat]);
+  }
+  return { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] } }] };
+}
+
+function sosTrackFC(s) {
+  const pts = [...(s.track || [])].reverse()
+    .filter(p => validLngLatPair(p.lng, p.lat))
+    .map(p => [p.lng, p.lat]);
+  const loc = s.location;
+  if (loc && validLngLatPair(loc.lng, loc.lat)) {
+    const last = pts[pts.length - 1];
+    if (!last || Math.abs(last[0] - loc.lng) > 1e-6 || Math.abs(last[1] - loc.lat) > 1e-6) pts.push([loc.lng, loc.lat]);
+  }
+  if (pts.length < 2) return emptyFC();
+  return { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: pts } }] };
+}
+
+function buildSosPopupEl(s) {
+  const loc = s.location;
+  const wrap = document.createElement('div');
+  wrap.className = 'map-popup';
+  wrap.innerHTML = `
+    <div><b>${esc(s.id)}</b> ${sosStatusChip(s)}</div>
+    <div style="margin-top:3px"><b>${esc(s.user?.name ?? 'Nạn nhân')}</b>${s.vehiclePlate ? ` · <span class="mono">${esc(s.vehiclePlate)}</span>` : ''}</div>
+    <div style="color:#4b5563;margin-top:3px">${esc(s.address || 'Chưa có địa chỉ đường')}</div>
+    <div class="mono" style="color:#374151;margin-top:2px">${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}</div>
+    ${s.dms ? `<div class="mono" style="color:#6b7280">${esc(s.dms)}</div>` : ''}
+    <div style="color:#6b7280;margin-top:2px">${loc.accuracyM != null ? `Sai số ±${Math.round(loc.accuracyM)} m · ` : ''}cập nhật ${ago(loc.at)}</div>`;
+  return wrap;
+}
+
 function pageSos(view) {
   let selected = (location.hash.split('?id=')[1] || '') || null;
   let showAll = false;
@@ -1064,6 +1267,96 @@ function pageSos(view) {
       <label class="small"><input type="checkbox" id="sosAll"> Hiện cả SOS đã đóng</label></div>
     <div class="sos-layout"><div class="table-wrap"><table><thead><tr><th>Mã</th><th>Trạng thái</th><th>Nạn nhân</th><th>Vị trí</th><th>Lúc</th></tr></thead><tbody id="sosRows"></tbody></table></div>
     <section id="sosDetail" class="card sos-detail"><p class="muted">Chọn một tín hiệu SOS để xử lý.</p></section></div>`;
+
+  const mapState = { sosId: null, map: null, marker: null, popup: null, ro: null, loaded: false, latestSos: null };
+  const destroySosMap = () => {
+    mapState.popup?.remove(); mapState.popup = null;
+    mapState.marker?.remove(); mapState.marker = null;
+    mapState.ro?.disconnect(); mapState.ro = null;
+    mapState.map?.remove(); mapState.map = null;
+    mapState.loaded = false;
+  };
+  const applySosMapData = (s) => {
+    const loc = s.location;
+    if (!mapState.map || !loc || !validLngLatPair(loc.lng, loc.lat)) return;
+    mapState.marker?.setLngLat([loc.lng, loc.lat]);
+    const el = mapState.marker?.getElement();
+    const badge = s.user?.name ? `SOS · ${s.user.name}` : s.id;
+    if (el && el.dataset.badge !== badge) {
+      el.innerHTML = pinBadgeHtml(badge, '#dc2626');
+      el.dataset.badge = badge;
+    }
+    mapState.popup?.setLngLat([loc.lng, loc.lat]).setDOMContent(buildSosPopupEl(s));
+    if (mapState.loaded) {
+      mapState.map.getSource('sos-accuracy')?.setData(accuracyCircleFC(loc.lng, loc.lat, loc.accuracyM));
+      mapState.map.getSource('sos-track')?.setData(sosTrackFC(s));
+    }
+  };
+  const syncSosMap = (box, s) => {
+    const loc = s.location;
+    const hasLoc = !!(loc && validLngLatPair(loc.lng, loc.lat));
+    const wrap = $('#sosMapWrap', box);
+    const emptyEl = $('#sosLocEmpty', box);
+    const mapEl = $('#sosMap', box);
+    if (!hasLoc) {
+      destroySosMap();
+      wrap.hidden = true;
+      emptyEl.hidden = false;
+      emptyEl.innerHTML = '<p style="color:var(--critical);margin:0"><b>Chưa có GPS</b> — gọi nạn nhân hỏi địa chỉ / mốc gần nhất.</p>';
+      mapState.sosId = s.id;
+      return;
+    }
+    emptyEl.hidden = true;
+    wrap.hidden = false;
+    mapState.latestSos = s;
+    const cap = $('#sosLocCaption', box);
+    if (cap) {
+      cap.innerHTML = `<span>${s.address ? esc(s.address) : '<span class="muted">Chưa có tên đường</span>'}</span>
+        <span class="mono muted">${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${s.dms ? ` · ${esc(s.dms)}` : ''}</span>`;
+    }
+    if (mapState.map && mapState.sosId === s.id) {
+      applySosMapData(s);
+      return;
+    }
+    destroySosMap();
+    mapState.sosId = s.id;
+    mapEl.innerHTML = '';
+    const map = makeMap(mapEl, [loc.lng, loc.lat], 16);
+    if (!map) return;
+    mapState.map = map;
+    if (window.ResizeObserver) {
+      mapState.ro = new ResizeObserver(() => map.resize());
+      mapState.ro.observe(mapEl);
+    }
+    requestAnimationFrame(() => map.resize());
+
+    const pinEl = document.createElement('div');
+    pinEl.className = 'mk-order sos focused';
+    const badge = s.user?.name ? `SOS · ${s.user.name}` : s.id;
+    pinEl.dataset.badge = badge;
+    pinEl.innerHTML = pinBadgeHtml(badge, '#dc2626');
+    pinEl.title = `${s.id} · ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
+
+    const popup = new goongjs.Popup({ offset: [0, -54], closeButton: true }).setLngLat([loc.lng, loc.lat]).setDOMContent(buildSosPopupEl(s));
+    const marker = new goongjs.Marker({ element: pinEl, anchor: 'bottom' }).setLngLat([loc.lng, loc.lat]).addTo(map);
+    pinEl.onclick = (e) => { e.stopPropagation(); if (popup.isOpen()) popup.remove(); else popup.addTo(map); };
+    mapState.marker = marker;
+    mapState.popup = popup;
+
+    map.on('load', () => {
+      if (mapState.map !== map) return;
+      map.resize();
+      map.addSource('sos-accuracy', { type: 'geojson', data: emptyFC() });
+      map.addLayer({ id: 'sos-accuracy-fill', type: 'fill', source: 'sos-accuracy', paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.14 } });
+      map.addLayer({ id: 'sos-accuracy-line', type: 'line', source: 'sos-accuracy', paint: { 'line-color': '#dc2626', 'line-opacity': 0.45, 'line-width': 1.5, 'line-dasharray': [3, 2] } });
+      map.addSource('sos-track', { type: 'geojson', data: emptyFC() });
+      map.addLayer({ id: 'sos-track-line', type: 'line', source: 'sos-track', paint: { 'line-color': '#dc2626', 'line-width': 3.5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      mapState.loaded = true;
+      if (mapState.latestSos) applySosMapData(mapState.latestSos);
+      popup.addTo(map);
+    });
+  };
+
   const loadList = guard(async () => {
     const list = await api('GET', `/api/admin/sos${showAll ? '?status=all' : ''}`);
     $('#sosRows').innerHTML = list.length ? list.map(s => `<tr data-id="${esc(s.id)}" class="${s.id === selected ? 'selected' : ''}${s.status === 'open' ? ' sos-row-open' : ''}">
@@ -1077,31 +1370,53 @@ function pageSos(view) {
   const act = (path, body) => guard(async () => { await api('POST', `/api/admin/sos/${encodeURIComponent(selected)}/${path}`, body); toast('Đã ghi nhận'); await loadDetail(); loadList(); refreshSosBadge(); });
   const loadDetail = guard(async () => {
     const box = $('#sosDetail');
-    if (!selected) return;
-    const s = await api('GET', `/api/admin/sos/${encodeURIComponent(selected)}`);
+    const reqId = selected;
+    if (!reqId) return;
+    const s = await api('GET', `/api/admin/sos/${encodeURIComponent(reqId)}`);
+    if (selected !== reqId) return;
     const active = s.status === 'open' || s.status === 'acknowledged';
     const done = (type, pred = () => true) => s.events.find(e => e.type === type && pred(e));
     const loc = s.location;
-    box.innerHTML = `
+    const sameSos = mapState.sosId === s.id;
+    const prevNote = sameSos ? ($('#sNote', box)?.value ?? '') : '';
+    const prevRef = sameSos ? ($('#s115ref', box)?.value ?? '') : '';
+    const focusedId = sameSos ? document.activeElement?.id : null;
+
+    if (!$('#sosTop', box)) {
+      box.innerHTML = `
+        <div id="sosTop"></div>
+        <div id="sosLocBlock" class="sos-block">
+          <div id="sosLocHead" class="sos-loc-head"></div>
+          <div id="sosMapWrap" hidden>
+            <div class="sos-map" id="sosMap"></div>
+            <div id="sosLocCaption" class="sos-loc-caption small"></div>
+          </div>
+          <div id="sosLocEmpty" hidden></div>
+        </div>
+        <div id="sosBottom"></div>`;
+    }
+
+    $('#sosTop', box).innerHTML = `
       <div class="sos-head"><div><h2>${esc(s.id)} ${sosStatusChip(s)}</h2>
         <div class="muted small">Nguồn: ${esc(SOS_SOURCE[s.source] ?? s.source)} · phát lúc ${fmtTime(s.createdAt)}${s.handledBy ? ` · người xử lý: ${esc(s.handledBy)}` : ''}</div></div>
         ${s.status === 'open' ? '<button class="btn primary big" id="sAck">TIẾP NHẬN</button>' : ''}</div>
+      <div><h3>Nạn nhân</h3>
+        <p><b>${esc(s.user?.name ?? '—')}</b>${s.user?.phone ? ` · <a href="tel:${esc(s.user.phone)}">${esc(s.user.phone)}</a>` : ' · <span class="muted">không có SĐT</span>'}${s.vehiclePlate ? ` · Xe: <span class="mono">${esc(s.vehiclePlate)}</span>` : ''}</p>
+        ${active ? `<button class="btn small" id="sCalled">${done('called_user') ? '✓ Đã gọi — gọi lại' : 'Đánh dấu đã gọi nạn nhân'}</button>` : ''}
+        ${s.history.length ? `<p class="muted small">SOS trước đó: ${s.history.map(x => `${esc(x.id)} (${esc(SOS_STATUS[x.status] ?? x.status)})`).join(', ')}</p>` : ''}
+      </div>`;
 
-      <div class="sos-grid">
-        <div><h3>Nạn nhân</h3>
-          <p><b>${esc(s.user?.name ?? '—')}</b>${s.user?.phone ? ` · <a href="tel:${esc(s.user.phone)}">${esc(s.user.phone)}</a>` : ' · <span class="muted">không có SĐT</span>'}</p>
-          ${s.vehiclePlate ? `<p class="small">Xe: <span class="mono">${esc(s.vehiclePlate)}</span></p>` : ''}
-          ${active ? `<button class="btn small" id="sCalled">${done('called_user') ? '✓ Đã gọi — gọi lại' : 'Đánh dấu đã gọi nạn nhân'}</button>` : ''}
-          ${s.history.length ? `<p class="muted small">SOS trước đó: ${s.history.map(x => `${esc(x.id)} (${esc(SOS_STATUS[x.status] ?? x.status)})`).join(', ')}</p>` : ''}
-        </div>
-        <div><h3>Vị trí</h3>
-          ${loc ? `<p>${esc(s.address || '(chưa có địa chỉ)')}</p>
-            <p class="mono small">${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}<br>${esc(s.dms)}${loc.accuracyM != null ? `<br>sai số ±${Math.round(loc.accuracyM)} m` : ''} · cập nhật ${ago(loc.at)}</p>
-            <a class="btn small" href="${esc(s.mapsUrl)}" target="_blank" rel="noopener">Mở bản đồ</a>`
-            : '<p style="color:var(--critical)"><b>Chưa có GPS</b> — gọi nạn nhân hỏi địa chỉ / mốc gần nhất.</p>'}
-        </div>
-      </div>
+    $('#sosLocHead', box).innerHTML = `
+      <h3>Vị trí ${loc ? `<span class="muted small">${loc.accuracyM != null ? `±${Math.round(loc.accuracyM)} m · ` : ''}cập nhật ${ago(loc.at)}</span>` : ''}</h3>
+      ${loc ? `<div class="sos-loc-actions">
+        <button type="button" class="btn small" id="sCenterMap">📍 Ghim SOS</button>
+        <button type="button" class="btn small" id="sCopyCoords">Sao chép tọa độ</button>
+        <a class="btn small" href="${esc(s.mapsUrl)}" target="_blank" rel="noopener">Mở bản đồ</a>
+      </div>` : ''}`;
 
+    syncSosMap(box, s);
+
+    $('#sosBottom', box).innerHTML = `
       <div class="sos-block"><h3>Báo 115 ${done('reported_115') ? `<span class="chip completed">đã báo ${fmtTime(done('reported_115').at)}</span>` : ''}</h3>
         <p class="muted small">Chưa có kết nối tự động với 115 — gọi <a href="tel:115"><b>115</b></a> và đọc nội dung dưới đây, rồi đánh dấu đã báo.</p>
         <textarea readonly rows="5" id="s115">${esc(s.scripts?.call115 ?? '')}</textarea>
@@ -1139,7 +1454,21 @@ function pageSos(view) {
         ${e.data?.resolution ? `<div class="muted small">${esc(e.data.resolution)}</div>` : ''}${e.data?.orderId ? `<div class="muted small">Đơn ${esc(e.data.orderId)}</div>` : ''}
         ${e.data?.reason ? `<div class="muted small">${esc(e.data.reason)}</div>` : ''}</li>`).join('')}</ul></div>`;
 
+    if (prevNote && $('#sNote', box)) $('#sNote', box).value = prevNote;
+    if (prevRef && $('#s115ref', box)) $('#s115ref', box).value = prevRef;
+    if (focusedId === 'sNote' || focusedId === 's115ref') $(`#${focusedId}`, box)?.focus();
+
     const on = (sel, fn) => { const el = $(sel, box); if (el) el.onclick = fn; };
+    on('#sCenterMap', () => {
+      if (!mapState.map || !loc) return;
+      mapState.map.flyTo({ center: [loc.lng, loc.lat], zoom: Math.max(mapState.map.getZoom(), 16), essential: true });
+      if (mapState.popup && !mapState.popup.isOpen()) mapState.popup.addTo(mapState.map);
+    });
+    on('#sCopyCoords', () => {
+      if (!loc) return;
+      const coords = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
+      navigator.clipboard?.writeText(coords).then(() => toast(`Đã sao chép ${coords}`), () => toast(coords));
+    });
     on('#sAck', act('ack'));
     on('#sCalled', act('action', { type: 'called_user' }));
     on('#s115done', () => act('action', { type: 'reported_115', ref: $('#s115ref', box).value.trim() })());
@@ -1159,7 +1488,7 @@ function pageSos(view) {
   listeners.add(l);
   loadList(); if (selected) loadDetail();
   const t = setInterval(() => { loadList(); if (selected) loadDetail(); }, 15_000);
-  return () => { clearInterval(t); listeners.delete(l); };
+  return () => { clearInterval(t); listeners.delete(l); destroySosMap(); };
 }
 
 boot();

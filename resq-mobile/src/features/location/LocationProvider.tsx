@@ -134,7 +134,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let cancelled = false;
     geoApi.reverse(fix.pos[1], fix.pos[0])
       .then(r => { if (!cancelled && r.address) setPlace({ shortLabel: shortLabelOf(r, fix.pos), address: r.address, at: fix.pos }); })
-      .catch(() => { geoRef.current = null; });
+      .catch(() => { /* giữ geoRef để không gọi lại dồn dập khi mất mạng */ });
     return () => { cancelled = true; };
   }, [fix, authStatus]);
 

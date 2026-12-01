@@ -18,6 +18,7 @@ import { useAppTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAccountData } from '../../context/AccountDataContext';
 import { qbinGreeting, qbinReply } from '../../features/qbin/qbinReplies';
+import { qbinApi } from '../../services/api';
 import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../../theme/tokens';
 import { ChatMessage, RootStackParamList } from '../../types';
 
@@ -39,14 +40,15 @@ export const QBinAssistantScreen: React.FC<Props> = ({ navigation }) => {
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
 
-  const sendMessage = (text: string) => {
+  const sendMessage = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || typing) return;
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
       now.getMinutes()
     ).padStart(2, '0')}`;
 
+    const historyPayload = messages.slice(-6).map(m => ({ sender: m.sender, text: m.text }));
     setMessages((prev) => [
       ...prev,
       { id: String(Date.now()), sender: 'user', text: trimmed, time: timeStr },
@@ -55,17 +57,40 @@ export const QBinAssistantScreen: React.FC<Props> = ({ navigation }) => {
     setTyping(true);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
 
-    setTimeout(() => {
-      // trả lời theo từ khóa, không bịa xe / gara / số liệu (features/qbin/qbinReplies.ts)
-      const reply = qbinReply(trimmed);
+    let reply = '';
+    try {
+      const res = await qbinApi.chat(
+        trimmed,
+        historyPayload,
+        defaultVehicle ? { name: defaultVehicle.name, plate: defaultVehicle.plate } : null,
+      );
+      reply = res.reply;
+      if (res.sources?.length) {
+        const grouped = new Map<string, number[]>();
+        for (const s of res.sources.slice(0, 4)) {
+          const pages = grouped.get(s.title) ?? [];
+          if (!pages.includes(s.pageNumber)) pages.push(s.pageNumber);
+          grouped.set(s.title, pages);
+        }
+        const refLine = Array.from(grouped.entries())
+          .slice(0, 2)
+          .map(([title, pages]) => `${title} (tr. ${pages.sort((a, b) => a - b).join(', ')})`)
+          .join('; ');
+        reply = `${reply}\n\nNguồn tham khảo: ${refLine}`;
+      }
+    } catch {
+      // Fallback offline: trả lời theo từ khóa có sẵn khi mất mạng hoặc chưa cấu hình Gemini
+      reply = qbinReply(trimmed);
+    }
 
-      setTyping(false);
-      setMessages((prev) => [
-        ...prev,
-        { id: String(Date.now() + 1), sender: 'ai', text: reply, time: timeStr },
-      ]);
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
-    }, 750);
+    const doneAt = new Date();
+    const doneTime = `${String(doneAt.getHours()).padStart(2, '0')}:${String(doneAt.getMinutes()).padStart(2, '0')}`;
+    setTyping(false);
+    setMessages((prev) => [
+      ...prev,
+      { id: String(Date.now() + 1), sender: 'ai', text: reply, time: doneTime },
+    ]);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
   };
 
   return (

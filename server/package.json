@@ -20,6 +20,9 @@
     "plan-enrich": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/plan-enrich.ts"
   },
   "dependencies": {
+    "node-html-parser": "^9.0.7",
+    "rss-parser": "^3.13.0",
+    "unpdf": "^2.2.3",
     "ws": "^8.18.0"
   },
   "devDependencies": {

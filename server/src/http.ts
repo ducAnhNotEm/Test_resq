@@ -14,6 +14,10 @@ import { AttemptLimiter, hashPassword, verifyPassword, type TokenSigner } from '
 import { registerHomeRoutes } from './homeApi.ts';
 import { registerNotificationRoutes } from './notificationApi.ts';
 import { registerSosRoutes } from './sosApi.ts';
+import { NewsService } from './newsService.ts';
+import { registerNewsRoutes } from './newsRoutes.ts';
+import { RagService } from './rag/ragService.ts';
+import { registerRagRoutes } from './rag/ragRoutes.ts';
 import { syncPartners } from './refix.ts';
 import { API_VERSION, FEATURES, type BuildInfo, type StorageInfo } from './build.ts';
 import { createHash, randomBytes } from 'node:crypto';
@@ -48,6 +52,12 @@ export interface AppDeps {
   storage?: StorageInfo;
   /** false: tắt tự đăng ký tài khoản khách (vd. khi đưa server demo lên Internet). Mặc định bật. */
   publicSignup?: boolean;
+  /** Dịch vụ RSS News (nếu không truyền sẽ tạo instance chỉ đọc/ghi DB, không chạy scheduler). */
+  newsService?: NewsService;
+  /** Dịch vụ Q-Bin RAG (PDF + Vector + Gemini). */
+  ragService?: RagService;
+  /** Thư mục chứa các file PDF kỹ thuật sửa xe. */
+  manualsDir?: string;
 }
 
 interface Ctx {
@@ -398,6 +408,10 @@ export function createApp(deps: AppDeps) {
   registerHomeRoutes(add, { store });
   registerNotificationRoutes(add, { store });
   registerSosRoutes(add, { store, orders, publish: (sos, userId) => deps.realtime?.publishSos(sos, userId) });
+  const newsService = deps.newsService ?? new NewsService({ store });
+  registerNewsRoutes(add, { newsService });
+  const ragService = deps.ragService ?? new RagService({ store });
+  registerRagRoutes(add, { store, ragService, manualsDir: deps.manualsDir ?? './data/manuals' });
 
   // ================= DEMO =================
   add('POST', '/api/admin/demo/reset', ['admin'], ({ user }) => {

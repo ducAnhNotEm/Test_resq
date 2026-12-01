@@ -57,7 +57,13 @@ export const SosAlertScreen: React.FC<Props> = ({ navigation, route }) => {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
 
   // xin quyền vị trí NGAY (SOS là lý do chính đáng); bị chặn hẳn → vẫn gửi, tổng đài gọi hỏi vị trí
-  useEffect(() => { if (loc.status === 'idle' || loc.status === 'denied') loc.request(); }, [loc.status, loc.request]);
+  const requestedLoc = useRef(false);
+  useEffect(() => {
+    if (!requestedLoc.current && (loc.status === 'idle' || loc.status === 'denied')) {
+      requestedLoc.current = true;
+      loc.request();
+    }
+  }, [loc.status, loc.request]);
   const locationBlocked = loc.status === 'blocked' || loc.status === 'services-off' || loc.status === 'error';
 
   // ---- mở lại một SOS có sẵn ----

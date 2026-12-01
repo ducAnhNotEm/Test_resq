@@ -123,6 +123,21 @@ export function registerHomeRoutes(add: AddRoute, d: { store: Store }): void {
 
   add('GET', '/api/home/content', ANY, () => publicHomeContent(readHomeContent(store), store.now()));
 
+  add('GET', '/api/fuel-prices', ANY, () => ({
+    updatedAt: new Date(store.now()).toLocaleDateString('vi-VN'),
+    period: 'Kỳ điều hành giá mới nhất',
+    source: 'Petrolimex',
+    unit: 'đồng/lít',
+    prices: [
+      { name: 'Xăng RON 95-V', zone1Price: 24350, zone2Price: 24830 },
+      { name: 'Xăng RON 95-III', zone1Price: 23850, zone2Price: 24320 },
+      { name: 'Xăng E5 RON 92-II', zone1Price: 22880, zone2Price: 23330 },
+      { name: 'Dầu DO 0,001S-V', zone1Price: 21250, zone2Price: 21670 },
+      { name: 'Dầu DO 0,05S-II', zone1Price: 20650, zone2Price: 21060 },
+      { name: 'Dầu hỏa 2-K', zone1Price: 20780, zone2Price: 21190 },
+    ],
+  }));
+
   add('GET', '/api/admin/home-content', ['admin'], () => ({ ...readHomeContent(store), gasMaxAgeDays: GAS_MAX_AGE_DAYS }));
 
   add('PUT', '/api/admin/home-content', ['admin'], ({ body }) => {

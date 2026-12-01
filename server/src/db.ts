@@ -216,6 +216,59 @@ CREATE TABLE IF NOT EXISTS sos_track (
   lat REAL NOT NULL, lng REAL NOT NULL, accuracy_m REAL
 );
 CREATE INDEX IF NOT EXISTS idx_sos_track ON sos_track(sos_id, at);
+CREATE TABLE IF NOT EXISTS rss_sources (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT 'automotive',
+  active INTEGER NOT NULL DEFAULT 1,
+  etag TEXT,
+  last_modified TEXT,
+  last_fetched_at INTEGER,
+  next_fetch_at INTEGER,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS news_articles (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES rss_sources(id) ON DELETE CASCADE,
+  source_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL UNIQUE,
+  guid TEXT NOT NULL,
+  image_url TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'automotive',
+  published_at INTEGER NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(source_id, guid)
+);
+CREATE INDEX IF NOT EXISTS idx_news_published ON news_articles(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_news_cat_pub ON news_articles(category, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_news_source_pub ON news_articles(source_id, published_at DESC);
+CREATE TABLE IF NOT EXISTS rag_documents (
+  id TEXT PRIMARY KEY,
+  filename TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  file_hash TEXT NOT NULL,
+  page_count INTEGER NOT NULL DEFAULT 0,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rag_chunks (
+  id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  page_number INTEGER NOT NULL DEFAULT 1,
+  content TEXT NOT NULL,
+  parent_content TEXT NOT NULL,
+  embedding_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id, chunk_index);
 `;
 // Cột thêm sau (store_id, virtual_drive...) KHÔNG nằm trong CREATE TABLE: mọi DB — mới hay cũ — đi chung
 // một đường migrate() → không bao giờ có chuyện DB mới chạy được còn DB cũ thì lỗi "no such column".

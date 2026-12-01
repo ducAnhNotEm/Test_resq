@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -21,35 +21,27 @@ import { AuthProvider } from './src/context/AuthContext';
 import { AccountDataProvider } from './src/context/AccountDataContext';
 import { ToastProvider } from './src/components/ui/Toast';
 import { LocationProvider } from './src/features/location/LocationProvider';
+import { preloadMascot } from './src/components/LoadingOverlay';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const RootNavigationShell: React.FC = () => {
   const { isDark, colors } = useAppTheme();
 
-  const navTheme = isDark
-    ? {
-        ...DarkTheme,
-        colors: {
-          ...DarkTheme.colors,
-          background: colors.bgSurface,
-          card: colors.bgCard,
-          text: colors.textPrimary,
-          border: colors.borderSubtle,
-          primary: colors.blue,
-        },
-      }
-    : {
-        ...DefaultTheme,
-        colors: {
-          ...DefaultTheme.colors,
-          background: colors.bgSurface,
-          card: colors.bgCard,
-          text: colors.textPrimary,
-          border: colors.borderSubtle,
-          primary: colors.blue,
-        },
-      };
+  const navTheme = useMemo(() => {
+    const baseTheme = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...baseTheme,
+      colors: {
+        ...baseTheme.colors,
+        background: colors.bgSurface,
+        card: colors.bgCard,
+        text: colors.textPrimary,
+        border: colors.borderSubtle,
+        primary: colors.blue,
+      },
+    };
+  }, [isDark, colors]);
 
   return (
     <NavigationContainer theme={navTheme}>
@@ -68,6 +60,10 @@ export default function App() {
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
   });
+
+  useEffect(() => {
+    void preloadMascot(require('./src/assets/qbin-red.png'));
+  }, []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {

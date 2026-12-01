@@ -19,6 +19,8 @@ import { Demo } from './demo.ts';
 import { ensureSeedStores, syncPartners } from './refix.ts';
 import { SEED_EMAILS } from './db.ts';
 import { sweepStoreTiers } from './storePlans.ts';
+import { DEFAULT_RSS_INTERVAL_MS, NewsService } from './newsService.ts';
+import { RagService } from './rag/ragService.ts';
 
 const root = ROOT;
 const env = loadEnv();
@@ -85,12 +87,24 @@ console.log(store.demoMode() ? 'CHẾ ĐỘ DEMO: BẬT — xe ảo chạy từ 
 demo = new Demo({ store, orders, realtime: () => realtime, goong, places });
 const resumed = demo.resume();
 if (resumed) console.log(`Chạy lại ${resumed} xe ảo đang dở hành trình`);
+const rssIntervalMin = Number(env.RESQ_RSS_INTERVAL_MINUTES ?? 0);
+const rssIntervalMs = Number(env.RESQ_RSS_INTERVAL_MS ?? 0) || (rssIntervalMin > 0 ? rssIntervalMin * 60_000 : DEFAULT_RSS_INTERVAL_MS);
+const newsService = new NewsService({ store, intervalMs: rssIntervalMs });
+const manualsDir = join(dataDir, 'manuals');
+const ragService = new RagService({
+  store,
+  apiKey: env.GEMINI_API_KEY || env.RESQ_GEMINI_API_KEY || '',
+  chatModel: env.GEMINI_MODEL || env.RESQ_GEMINI_MODEL || 'gemini-3.5-flash-lite',
+});
 const handle = createApp({ store, orders, signer, goong, realtime, mapKey: goongMapKey, adminDir: join(root, 'admin'), places, placeImagesDir: join(root, 'seed', 'place-images'), demo, storeImagesDir: join(dataDir, 'store-images'),
   // Render đứng sau 1 reverse proxy (biến RENDER do Render tự đặt). Khác: đặt RESQ_TRUST_PROXY_HOPS cho đúng hạ tầng.
   build,
   storage,
   trustProxyHops: Number(env.RESQ_TRUST_PROXY_HOPS ?? (env.RENDER ? 1 : 0)) || 0,
   publicSignup: env.RESQ_PUBLIC_SIGNUP !== '0',
+  newsService,
+  ragService,
+  manualsDir,
 });
 server.on('request', (req, res) => { void handle(req, res); });
 
@@ -137,10 +151,18 @@ server.listen(port, '0.0.0.0', () => {
   console.log(`ResQ server chạy tại http://localhost:${port}`);
   console.log(`  Trang admin: http://localhost:${port}/admin   (admin@resq.vn)`);
   for (const ip of ips) console.log(`  Điện thoại cùng Wi-Fi: http://${ip}:${port}  (app tự dò nếu Expo chạy trên máy này)`);
+  newsService.startScheduler();
+  void ragService.ingestDirectory(manualsDir).then(reports => {
+    const indexed = reports.filter(r => r.status === 'indexed');
+    if (indexed.length > 0) {
+      console.log(`[qbin-rag] Đã nạp ${indexed.length} tài liệu PDF kỹ thuật (${ragService.vectorStore.totalChunks()} chunks)`);
+    }
+  }).catch(err => console.error('[qbin-rag] Lỗi nạp PDF:', (err as Error).message));
 });
 
 const shutdown = () => {
   clearInterval(sweep); clearInterval(purge); clearInterval(planSweep); if (backupTimer) clearInterval(backupTimer);
+  newsService.stopScheduler();
   demo?.close();
   realtime?.close();
   server.close(() => { store.db.close(); process.exit(0); });

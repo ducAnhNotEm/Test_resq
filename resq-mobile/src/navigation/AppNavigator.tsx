@@ -45,6 +45,9 @@ import { StaffJobsScreen } from '../screens/staff/StaffJobsScreen';
 import { AdminNoticeScreen } from '../screens/staff/AdminNoticeScreen';
 import { useAuth } from '../context/AuthContext';
 import { PlaceDetailScreen } from '../screens/places/PlaceDetailScreen';
+import { FuelPricesScreen } from '../screens/fuel/FuelPricesScreen';
+import { NewsScreen } from '../screens/news/NewsScreen';
+import { NewsDetailScreen } from '../screens/news/NewsDetailScreen';
 import { useAppTheme } from '../context/ThemeContext';
 import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../theme/tokens';
 import { MainTabParamList, RootStackParamList, StaffTabParamList } from '../types';
@@ -249,6 +252,9 @@ export const AppNavigator: React.FC = () => {
         <Stack.Screen name="Terms" component={TermsScreen} />
         <Stack.Screen name="PolicyDetail" component={PolicyDetailScreen} />
         <Stack.Screen name="About" component={AboutScreen} />
+        <Stack.Screen name="FuelPrices" component={FuelPricesScreen} />
+        <Stack.Screen name="News" component={NewsScreen} />
+        <Stack.Screen name="NewsDetail" component={NewsDetailScreen} />
       </Stack.Navigator>
     );
   }
@@ -293,6 +299,9 @@ const CustomerNavigator: React.FC = () => {
         <Stack.Screen name="Terms" component={TermsScreen} />
         <Stack.Screen name="PolicyDetail" component={PolicyDetailScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
+        <Stack.Screen name="FuelPrices" component={FuelPricesScreen} />
+        <Stack.Screen name="News" component={NewsScreen} />
+        <Stack.Screen name="NewsDetail" component={NewsDetailScreen} />
       </Stack.Navigator>
 
       {/* Giữ SOS: tạo đơn cứu hộ ƯU TIÊN bằng GPS thật */}

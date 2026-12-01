@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ColorPalette, getColors } from '../theme/tokens';
 import { ThemeMode } from '../types';
@@ -36,28 +36,35 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     hydrate();
   }, []);
 
-  const setThemeMode = (nextMode: ThemeMode) => {
+  const setThemeMode = useCallback((nextMode: ThemeMode) => {
     setMode(nextMode);
     AsyncStorage.setItem(THEME_STORAGE_KEY, nextMode).catch(() => {});
-  };
+  }, []);
 
-  const toggleTheme = () => {
-    setThemeMode(mode === 'light' ? 'dark' : 'light');
-  };
+  const toggleTheme = useCallback(() => {
+    setMode(m => {
+      const next = m === 'light' ? 'dark' : 'light';
+      AsyncStorage.setItem(THEME_STORAGE_KEY, next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const openSosModal = useCallback(() => setSosModalVisible(true), []);
+  const closeSosModal = useCallback(() => setSosModalVisible(false), []);
+
+  const value = useMemo<AppThemeContextValue>(() => ({
+    mode,
+    isDark: mode === 'dark',
+    colors: getColors(mode),
+    toggleTheme,
+    setThemeMode,
+    sosModalVisible,
+    openSosModal,
+    closeSosModal,
+  }), [mode, sosModalVisible, toggleTheme, setThemeMode, openSosModal, closeSosModal]);
 
   return (
-    <ThemeContext.Provider
-      value={{
-        mode,
-        isDark: mode === 'dark',
-        colors: getColors(mode),
-        toggleTheme,
-        setThemeMode,
-        sosModalVisible,
-        openSosModal: () => setSosModalVisible(true),
-        closeSosModal: () => setSosModalVisible(false),
-      }}
-    >
+    <ThemeContext.Provider value={value}>
       {children}
     </ThemeContext.Provider>
   );

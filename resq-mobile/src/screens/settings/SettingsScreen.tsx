@@ -3,7 +3,7 @@
 //
 // Chỉ hiện mục có màn hình + máy chủ thật. Đã bỏ: thống kê, gói cước, thông báo, bảo mật, ngôn ngữ,
 // thanh toán / voucher / giới thiệu — chưa có hệ thống phía sau thì không đặt nút.
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
@@ -31,11 +31,16 @@ export const SettingsScreen: React.FC = () => {
   // tài khoản gara đang dùng vai khách: đổi sang vai nhân viên gara (không cần mật khẩu)
   const canStaff = !!user?.roles?.includes('staff');
 
+  const contactsStatusRef = useRef(contactsStatus);
+  contactsStatusRef.current = contactsStatus;
+  const vehiclesStatusRef = useRef(vehiclesStatus);
+  vehiclesStatusRef.current = vehiclesStatus;
+
   // quay lại màn này sau khi lỗi mạng: thử tải lại (không tải lại mỗi lần nếu đã có dữ liệu)
   useFocusEffect(useCallback(() => {
-    if (contactsStatus === 'error') void refreshContacts();
-    if (vehiclesStatus === 'error') void refreshVehicles();
-  }, [contactsStatus, vehiclesStatus, refreshContacts, refreshVehicles]));
+    if (contactsStatusRef.current === 'error') void refreshContacts();
+    if (vehiclesStatusRef.current === 'error') void refreshVehicles();
+  }, [refreshContacts, refreshVehicles]));
 
   const confirmLogout = () => Alert.alert('Đăng xuất?', 'Bạn sẽ cần đăng nhập lại để gửi yêu cầu cứu hộ.', [
     { text: 'Ở lại', style: 'cancel' },
