@@ -38,6 +38,9 @@ before(async () => {
   places.add(place('chung-chung', off(500)));
   places.add(place('cho-moi', off(150), { services: ['repair', 'tire'], trust: 'low', confidence: 0.1 }));
   places.add(place('cay-xang', off(300), { category: 'fuel', services: ['fuel'] }));
+  places.add(place('cay-xang-9km', off(9_000), { category: 'fuel', services: ['fuel'] }));
+  places.add(place('cay-xang-15km', off(15_000), { category: 'fuel', services: ['fuel'] }));
+  places.add(place('tram-sac-1km', off(1_200), { category: 'charging', services: ['charging'] }));
   places.add(place('xa-qua', off(40_000)));
   server = createServer();
   const handle = createApp({ store, orders, signer: new TokenSigner('p'.repeat(40)), goong: new GoongClient(''), realtime: null, mapKey: '', adminDir: '.', places, placeImagesDir: imgDir });
@@ -69,6 +72,54 @@ test('khách tìm gara cho sự cố lốp: xếp hạng + lý do + ẩn listing
   assert.equal(top.images[0], '/media/places/abcdef012345-0.webp');
   assert.ok(top.distanceM > 850 && top.distanceM < 950);
   assert.equal(top.etaSource, 'estimate');
+});
+
+test('trạm xăng gần nhất trong bán kính 10 km (/api/fuel-stations/nearby)', async () => {
+  const tk = await token('khachhang@resq.vn');
+  const r = await get(`/api/fuel-stations/nearby?lat=${HN[1]}&lng=${HN[0]}`, tk);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.searchedRadiusM, 10_000);
+  assert.equal(r.body.mode, 'nearby');
+  const ids = r.body.items.map((i: { id: string }) => i.id);
+  assert.ok(ids.includes('cay-xang'), 'trạm xăng 300m phải có mặt');
+  assert.ok(ids.includes('cay-xang-9km'), 'trạm xăng 9km trong 10km phải có mặt');
+  assert.ok(!ids.includes('cay-xang-15km'), 'trạm xăng 15km ngoài 10km bị loại');
+  assert.ok(!ids.includes('lop-gan'), 'gara sửa xe không lẫn vào trạm xăng');
+});
+
+test('Q-Bin chat tìm cây xăng / trạm sạc từ DB theo tọa độ GPS hiện tại', async () => {
+  const tk = await token('khachhang@resq.vn');
+  const postChat = async (body: unknown) => {
+    const r = await fetch(`${base}/api/qbin/chat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, body: await r.json() as any };
+  };
+
+  // 1. Có tọa độ + hỏi cây xăng
+  const fuelRes = await postChat({ message: 'Tìm cây xăng gần đây', location: { lat: HN[1], lng: HN[0] } });
+  assert.equal(fuelRes.status, 200);
+  assert.equal(fuelRes.body.mode, 'place_lookup');
+  assert.equal(fuelRes.body.placeIntent.category, 'fuel');
+  const fuelIds = fuelRes.body.places.map((p: { id: string }) => p.id);
+  assert.ok(fuelIds.includes('cay-xang'));
+  assert.ok(fuelIds.includes('cay-xang-9km'));
+  assert.ok(!fuelIds.includes('cay-xang-15km'));
+
+  // 2. Có tọa độ + hỏi trạm sạc
+  const chgRes = await postChat({ message: 'Tìm trạm sạc xe điện quanh đây', location: { lat: HN[1], lng: HN[0] } });
+  assert.equal(chgRes.status, 200);
+  assert.equal(chgRes.body.mode, 'place_lookup');
+  assert.equal(chgRes.body.placeIntent.category, 'charging');
+  assert.equal(chgRes.body.places[0].id, 'tram-sac-1km');
+
+  // 3. Thiếu tọa độ -> yêu cầu bật GPS
+  const noLocRes = await postChat({ message: 'Tìm cây xăng gần nhất' });
+  assert.equal(noLocRes.status, 200);
+  assert.equal(noLocRes.body.placeIntent.needsLocation, true);
+  assert.deepEqual(noLocRes.body.places, []);
 });
 
 test('ảnh địa điểm phục vụ qua /media với cache dài; chặn đường dẫn lạ', async () => {

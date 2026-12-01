@@ -96,6 +96,38 @@ test('H5. JSON trong DB hỏng / bị sửa tay → app vẫn nhận nội dung 
   h.store.setSetting(HOME_CONTENT_KEY, '');
 });
 
+test('H6. /api/home/overview trả thông tin chủ xe, gói dịch vụ và xe mặc định theo DB', async () => {
+  assert.equal((await h.call('GET', '/api/home/overview')).status, 401);
+  const tk = await h.login('khachhang@resq.vn');
+  const r1 = await h.call('GET', '/api/home/overview', tk);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.ownerName, 'Nguyễn Văn Anh');
+  assert.equal(r1.body.plan, 'free');
+  assert.equal(r1.body.defaultVehicle?.plate, '30H-123.45');
+
+  const added = await h.call('POST', '/api/vehicles', tk, {
+    name: 'Toyota Camry 2023',
+    plate: '30K-999.99',
+    color: 'Trắng',
+    isDefault: true,
+  });
+  assert.equal(added.status, 200);
+
+  const r2 = await h.call('GET', '/api/home/overview', tk);
+  assert.equal(r2.status, 200);
+  assert.equal(r2.body.defaultVehicle?.name, 'Toyota Camry 2023');
+  assert.equal(r2.body.defaultVehicle?.plate, '30K-999.99');
+  assert.equal(r2.body.defaultVehicle?.color, 'Trắng');
+
+  const admin = await h.login('admin@resq.vn');
+  const me = await h.call('GET', '/api/me', tk);
+  assert.equal((await h.call('PATCH', `/api/admin/users/${me.body.id}`, admin, { plan: 'resos', planExpiresAt: h.clock.t + 10 * 86_400_000 })).status, 200);
+  const r3 = await h.call('GET', '/api/home/overview', tk);
+  assert.equal(r3.body.plan, 'resos');
+  assert.equal(r3.body.planActive, true);
+  assert.equal(r3.body.premiumActive, false);
+});
+
 // ============================== P2: THÔNG BÁO ==============================
 
 async function newCustomer(name: string) {

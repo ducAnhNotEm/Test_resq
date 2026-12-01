@@ -8,17 +8,14 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useAppTheme } from '../../context/ThemeContext';
 import { formatVND, SUBSCRIPTION_PLANS } from '../../data/mockData';
 import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../../theme/tokens';
-import { PlanId, RootStackParamList } from '../../types';
+import { PlanId } from '../../types';
 
 export const ReSosPlansScreen: React.FC = () => {
-  const { colors, openSosModal } = useAppTheme();
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { colors } = useAppTheme();
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('premium');
 
   return (
@@ -111,34 +108,6 @@ export const ReSosPlansScreen: React.FC = () => {
         >
           <Text style={styles.primaryCtaText}>Đăng ký gói · Sắp ra mắt</Text>
         </Pressable>
-
-        {/* Trải nghiệm giữ SOS 3 giây */}
-        <Pressable
-          onPress={openSosModal}
-          style={[
-            styles.secondaryCta,
-            { backgroundColor: colors.bgCard, borderColor: colors.borderSubtle },
-          ]}
-        >
-          <Ionicons name="warning" size={20} color={colors.sos} />
-          <Text style={[styles.secondaryCtaText, { color: colors.textPrimary }]}>
-            Trải nghiệm giữ nút SOS 3 giây
-          </Text>
-        </Pressable>
-
-        {/* Mô phỏng va chạm tự động 30s */}
-        <Pressable
-          onPress={() => navigation.navigate('CrashDetection', { autoDispatched: false })}
-          style={[
-            styles.secondaryCta,
-            { backgroundColor: colors.bgCard, borderColor: colors.borderSubtle },
-          ]}
-        >
-          <Ionicons name="alert-circle" size={20} color={colors.amber} />
-          <Text style={[styles.secondaryCtaText, { color: colors.textPrimary }]}>
-            Quy trình va chạm · tự gửi SOS sau 30 giây
-          </Text>
-        </Pressable>
       </ScrollView>
     </View>
   );
@@ -175,14 +144,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryCtaText: { fontFamily: FONTS.bold, fontSize: TYPOGRAPHY.base, color: '#FFFFFF' },
-  secondaryCta: {
-    minHeight: METRICS.touchMin + 2,
-    borderRadius: METRICS.radiusBtn,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  secondaryCtaText: { fontFamily: FONTS.bold, fontSize: TYPOGRAPHY.sm },
 });

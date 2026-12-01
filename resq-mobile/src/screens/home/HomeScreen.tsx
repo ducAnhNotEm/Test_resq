@@ -20,30 +20,27 @@ import { useAccountData } from '../../context/AccountDataContext';
 import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../../theme/tokens';
 import { RootStackParamList } from '../../types';
 import { useLocation } from '../../features/location/LocationProvider';
-import { ApiError, homeApi, ORDER_STATUS_LABEL, ordersApi, sosApi, type HomeContent, type Order, type SosAlert } from '../../services/api';
+import { ApiError, homeApi, ORDER_STATUS_LABEL, ordersApi, sosApi, type HomeContent, type HomeOverview, type Order, type SosAlert } from '../../services/api';
 import { useUnreadNotifications } from '../../features/notifications/useUnreadNotifications';
-import { firstName, formatPrice, greeting, planLabel, safeHttps, updatedLabel } from '../../features/home/homeLogic';
+import { formatPrice, planLabel, safeHttps, updatedLabel } from '../../features/home/homeLogic';
 import { fuelApi, FuelPricesData, formatFuelPrice } from '../../services/fuelApi';
 import { newsService } from '../../services/newsService';
 import type { NewsArticle } from '../../features/news/newsTypes';
 import { NewsCarousel } from '../../components/news/NewsCarousel';
 import { WeatherCard } from '../../components/weather/WeatherCard';
 import { ServerIssueBanner } from '../../components/ServerIssueBanner';
+import { VehicleHeroCard } from '../../components/home/VehicleHeroCard';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
-type HomeNewsCategory = 'automotive' | 'popular' | 'entertainment';
+type HomeNewsCategory = 'automotive';
 type NewsFeedState = { articles: NewsArticle[]; loading: boolean; error: string | null };
 
 const HOME_NEWS_SECTIONS: Array<{ key: HomeNewsCategory; title: string; subtitle: string }> = [
   { key: 'automotive', title: 'Tin tức ô tô', subtitle: 'Cập nhật tin tức mới nhất' },
-  { key: 'popular', title: 'Tin xem nhiều', subtitle: 'Những tin tức được quan tâm nhất' },
-  { key: 'entertainment', title: 'Giải trí', subtitle: 'Cập nhật thế giới giải trí' },
 ];
 
 const INITIAL_NEWS_STATE: Record<HomeNewsCategory, NewsFeedState> = {
   automotive: { articles: [], loading: true, error: null },
-  popular: { articles: [], loading: true, error: null },
-  entertainment: { articles: [], loading: true, error: null },
 };
 
 const ME_REFRESH_MS = 60_000;          // hồ sơ (gói vừa được tổng đài đổi) tải lại tối đa 1 lần / phút
@@ -58,6 +55,7 @@ export const HomeScreen: React.FC = () => {
   /** SOS đang mở (rời màn SOS rồi quay lại Trang chủ): luôn hiện trên cùng để mở lại 1 chạm. */
   const [sos, setSos] = useState<SosAlert | null>(null);
   const [content, setContent] = useState<HomeContent | null>(null);
+  const [overview, setOverview] = useState<HomeOverview | null>(null);
   const [fuelData, setFuelData] = useState<FuelPricesData | null>(null);
   const [newsMap, setNewsMap] = useState<Record<HomeNewsCategory, NewsFeedState>>(INITIAL_NEWS_STATE);
   const [homeBootLoading, setHomeBootLoading] = useState(true);
@@ -114,6 +112,9 @@ export const HomeScreen: React.FC = () => {
       homeApi.content()
         .then(c => { if (!cancelled) setContent(c); })
         .catch((e: ApiError) => { if (!cancelled && e.code === 'route_missing') setContent(null); }),
+      homeApi.overview()
+        .then(ov => { if (!cancelled) setOverview(ov); })
+        .catch(() => {}),
       fuelApi.getPrices()
         .then(f => { if (!cancelled) setFuelData(f); })
         .catch(() => {}),
@@ -132,12 +133,24 @@ export const HomeScreen: React.FC = () => {
     };
   }, [fetchCategoryNews, refreshMe]));
 
-  const name = firstName(user?.name);
-  const plan = planLabel(user, Date.now());
-  // xe: ưu tiên xe mặc định; server cũ (chưa có /api/vehicles) vẫn có biển số trong hồ sơ
-  const plate = defaultVehicle?.plate ?? user?.vehiclePlate ?? '';
-  const carName = defaultVehicle?.name ?? (plate ? 'Xe của bạn' : null);
-  const vehiclesLoading = vehiclesStatus === 'idle' || vehiclesStatus === 'loading';
+  const ownerName = overview?.ownerName || user?.name || 'Chủ xe ResQ';
+  const plan = planLabel(
+    overview
+      ? {
+          plan: overview.plan,
+          premiumActive: overview.premiumActive,
+          planActive: overview.planActive,
+          planExpiresAt: overview.planExpiresAt,
+          planDaysLeft: overview.planDaysLeft,
+        }
+      : user,
+    Date.now(),
+  );
+  // xe: ưu tiên xe mặc định từ AccountDataContext (cập nhật ngay khi vừa thêm/sửa xe) hoặc từ /api/home/overview
+  const activeVehicle = vehiclesStatus === 'ready' ? defaultVehicle : (defaultVehicle ?? overview?.defaultVehicle ?? null);
+  const plate = activeVehicle?.plate ?? user?.vehiclePlate ?? '';
+  const carName = activeVehicle?.name ?? (plate ? 'Xe của bạn' : null);
+  const vehiclesLoading = !activeVehicle && (vehiclesStatus === 'idle' || vehiclesStatus === 'loading');
   const noContacts = contactsStatus === 'ready' && contacts.length === 0;
   const gas = content?.gas ?? null;
   const promos = (content?.promos ?? []).slice(0, 3);
@@ -162,26 +175,18 @@ export const HomeScreen: React.FC = () => {
 
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 32 + QBIN_FAB_SIZE + 16 }]} showsVerticalScrollIndicator={false}>
         <ServerIssueBanner />
-        <View style={styles.helloRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.hello, { color: colors.textSecondary }]}>{greeting(new Date().getHours())}{name ? `, ${name}` : ''}</Text>
-            <Text accessibilityRole="header" style={[styles.question, { color: colors.textPrimary }]}>Xe của bạn thế nào?</Text>
-          </View>
-          <Pressable
-            onPress={() => navigateToTab('ReSosTab')}
-            accessibilityRole="button"
-            accessibilityLabel={plan.tone === 'premium' ? `${plan.text}. Xem gói` : 'Gói Free. Xem gói Premium'}
-            hitSlop={6}
-            style={[styles.planPill, plan.tone === 'premium'
-              ? { backgroundColor: colors.amberBg, borderColor: colors.amber }
-              : { backgroundColor: colors.blueBg, borderColor: colors.borderSubtle }]}
-          >
-            <Ionicons name={plan.tone === 'premium' ? 'diamond' : 'sparkles-outline'} size={14} color={plan.tone === 'premium' ? colors.amberText : colors.blue} />
-            <Text style={[styles.planText, { color: plan.tone === 'premium' ? colors.amberText : colors.blue }]} numberOfLines={1}>
-              {plan.tone === 'premium' ? plan.text : 'Gói Free · Nâng cấp'}
-            </Text>
-          </Pressable>
-        </View>
+
+        {/* Thẻ Hero thông tin chủ xe, gói dịch vụ & xe mặc định (giao diện Hieu) */}
+        <VehicleHeroCard
+          ownerName={ownerName}
+          plan={plan}
+          vehicleName={carName}
+          plate={plate}
+          vehicleColor={activeVehicle?.color}
+          loading={vehiclesLoading}
+          onPressPlan={() => navigateToTab('ReSosTab')}
+          onPressVehicle={() => navigation.navigate('VehicleManagement', carName ? undefined : { openAdd: true })}
+        />
 
         {/* SOS đang mở — trên cùng, đỏ, 1 chạm mở lại */}
         {sos ? (
@@ -201,36 +206,6 @@ export const HomeScreen: React.FC = () => {
             <Ionicons name="chevron-forward" size={20} color="#FFFFFF" />
           </Pressable>
         ) : null}
-
-        {/* Xe mặc định */}
-        <Pressable
-          onPress={() => navigation.navigate('VehicleManagement', carName ? undefined : { openAdd: true })}
-          accessibilityRole="button"
-          accessibilityLabel={carName ? `${carName}, biển số ${plate}. Quản lý xe` : 'Chưa có xe. Thêm xe'}
-          style={({ pressed }) => [styles.card, { backgroundColor: colors.bgCard, borderColor: colors.borderSubtle }, pressed && { opacity: 0.92 }]}
-        >
-          <View style={[styles.carIcon, { backgroundColor: colors.blueBg }]}>
-            <Ionicons name="car-sport" size={26} color={colors.blue} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            {carName ? (
-              <>
-                <Text style={[styles.carName, { color: colors.textPrimary }]} numberOfLines={1}>{carName}</Text>
-                <View style={[styles.plateBox, { borderColor: colors.textPrimary }]}>
-                  <Text style={[styles.plate, { color: colors.textPrimary }]}>{plate}</Text>
-                </View>
-              </>
-            ) : vehiclesLoading ? (
-              <Text style={[styles.carSub, { color: colors.textSecondary }]}>Đang tải xe…</Text>
-            ) : (
-              <>
-                <Text style={[styles.carName, { color: colors.textPrimary }]}>Thêm xe của bạn</Text>
-                <Text style={[styles.carSub, { color: colors.textSecondary }]}>Biển số được điền sẵn khi gọi cứu hộ</Text>
-              </>
-            )}
-          </View>
-          <Ionicons name={carName ? 'chevron-forward' : 'add-circle'} size={carName ? 20 : 26} color={carName ? colors.textSecondary : colors.blue} />
-        </Pressable>
 
         {/* Đơn đang xử lý — chỉ khi có đơn thật */}
         {order ? (
@@ -279,7 +254,7 @@ export const HomeScreen: React.FC = () => {
         {/* Thời tiết tại vị trí GPS hiện tại (Open-Meteo) */}
         <WeatherCard />
 
-        {/* Giá xăng dầu — Tích hợp tự động từ API Petrolimex / VietFuel, thay thế nhập thủ công */}
+        {/* Giá xăng dầu — Tích hợp tự động từ API Petrolimex / VietFuel, hiển thị RON 95, E10 & E5 */}
         {fuelData?.items?.length || gas ? (
           <Pressable
             onPress={() => navigation.navigate('FuelPrices')}
@@ -287,53 +262,83 @@ export const HomeScreen: React.FC = () => {
             accessibilityLabel="Xem chi tiết giá xăng dầu 63 tỉnh thành"
             style={({ pressed }) => [
               styles.section,
-              { backgroundColor: colors.bgCard, borderColor: colors.borderSubtle },
+              {
+                backgroundColor: colors.bgCard,
+                borderColor: colors.borderSubtle,
+                borderCurve: 'continuous',
+                boxShadow: '0 2px 10px rgba(15, 23, 42, 0.06)',
+              },
               pressed && { opacity: 0.94 },
             ]}
           >
             <View style={styles.sectionHead}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Ionicons name="flame" size={18} color="#FF6B35" />
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]} accessibilityRole="header">Giá xăng dầu</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.fuelHeaderIcon}>
+                  <Ionicons name="flame" size={16} color="#FF6B35" />
+                </View>
+                <View>
+                  <Text style={[styles.sectionTitle, { color: colors.textPrimary }]} accessibilityRole="header">Giá xăng dầu</Text>
+                  <Text style={[styles.fuelMetaSub, { color: colors.textSecondary }]}>
+                    {fuelData ? `Vùng 1 · ${fuelData.meta.priceDateDisplay || fuelData.meta.lastUpdated}` : updatedLabel(gas?.updatedAt ?? 0, Date.now())}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+              <View style={[styles.fuelDetailPill, { backgroundColor: colors.blueBg }]}>
                 <Text style={[styles.fuelViewDetail, { color: colors.blue }]}>Chi tiết</Text>
-                <Ionicons name="chevron-forward" size={14} color={colors.blue} />
+                <Ionicons name="chevron-forward" size={13} color={colors.blue} />
               </View>
             </View>
 
-            <Text style={[styles.sectionMeta, { color: colors.textSecondary, marginBottom: 8 }]}>
-              {fuelData ? `Vùng 1 · Cập nhật ${fuelData.meta.priceDateDisplay || fuelData.meta.lastUpdated}` : updatedLabel(gas?.updatedAt ?? 0, Date.now())}
-            </Text>
-
-            {fuelData?.items?.length
-              ? fuelData.items.slice(0, 3).map((f, i) => {
-                  const accent = f.category === 'ron95' ? '#FF5722' : f.category === 'diesel' ? '#10B981' : '#F59E0B';
+            {fuelData?.items?.length ? (
+              <View style={styles.fuelGrid}>
+                {fuelData.items.slice(0, 4).map((f) => {
+                  const accent =
+                    f.category === 'e10' ? '#22C55E'
+                    : f.category === 'ron92' ? '#06B6D4'
+                    : f.category === 'diesel' ? '#F59E0B'
+                    : '#FF5722';
+                  const tag =
+                    f.category === 'e10' ? 'E10'
+                    : f.category === 'ron92' ? 'E5'
+                    : f.name.includes('95-V') ? '95-V'
+                    : f.name.includes('95-III') ? '95-III'
+                    : 'DO';
                   return (
                     <View
                       key={f.id || f.name}
                       style={[
-                        styles.gasRow,
-                        i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle },
+                        styles.fuelMiniCard,
+                        { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle },
                       ]}
                     >
-                      <View style={[styles.fuelDot, { backgroundColor: accent }]} />
-                      <Text style={[styles.gasLabel, { color: colors.textPrimary }]} numberOfLines={1}>{f.name}</Text>
-                      <Text style={[styles.gasPrice, { color: colors.textPrimary }]}>{formatFuelPrice(f.region1)}</Text>
+                      <View style={styles.fuelMiniTop}>
+                        <View style={[styles.fuelTagBadge, { backgroundColor: `${accent}1F` }]}>
+                          <Text style={[styles.fuelTagText, { color: accent }]}>{tag}</Text>
+                        </View>
+                        <Text style={[styles.fuelMiniName, { color: colors.textSecondary }]} numberOfLines={1}>
+                          {f.name.replace(/^Xăng\s+/i, '')}
+                        </Text>
+                      </View>
+                      <Text selectable style={[styles.fuelMiniPrice, { color: colors.textPrimary }]}>
+                        {formatFuelPrice(f.region1)}
+                      </Text>
                     </View>
                   );
-                })
-              : gas?.items.map((g, i) => (
-                  <View key={`${g.label}-${i}`} style={[styles.gasRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle }]}>
-                    <Ionicons name="water" size={16} color={colors.amber} />
-                    <Text style={[styles.gasLabel, { color: colors.textPrimary }]} numberOfLines={1}>{g.label}</Text>
-                    <Text style={[styles.gasPrice, { color: colors.textPrimary }]}>{formatPrice(g.price, g.unit)}</Text>
-                  </View>
-                ))}
+                })}
+              </View>
+            ) : (
+              gas?.items.map((g, i) => (
+                <View key={`${g.label}-${i}`} style={[styles.gasRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderSubtle }]}>
+                  <Ionicons name="water" size={16} color={colors.amber} />
+                  <Text style={[styles.gasLabel, { color: colors.textPrimary }]} numberOfLines={1}>{g.label}</Text>
+                  <Text selectable style={[styles.gasPrice, { color: colors.textPrimary }]}>{formatPrice(g.price, g.unit)}</Text>
+                </View>
+              ))
+            )}
           </Pressable>
         ) : null}
 
-        {/* Các chuyên mục tin tức RSS (Tin tức ô tô, Tin xem nhiều, Giải trí) */}
+        {/* Chuyên mục tin tức RSS ô tô */}
         {HOME_NEWS_SECTIONS.map(sec => {
           const feed = newsMap[sec.key];
           return (
@@ -436,17 +441,9 @@ export const HomeScreen: React.FC = () => {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: 18, gap: 14 },
-  helloRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
-  hello: { fontFamily: FONTS.semiBold, fontSize: 13, marginTop: 4 },
-  question: { fontFamily: FONTS.extraBold, fontSize: 26, letterSpacing: -0.3, marginTop: 2 },
-  planPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, maxWidth: 170, marginBottom: 4 },
-  planText: { fontFamily: FONTS.bold, fontSize: 12, flexShrink: 1 },
   card: { borderRadius: METRICS.radiusCard, borderWidth: 1, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, ...SHADOWS.card },
   carIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   carName: { fontFamily: FONTS.extraBold, fontSize: TYPOGRAPHY.base },
-  carSub: { fontFamily: FONTS.regular, fontSize: TYPOGRAPHY.xs, marginTop: 2 },
-  plateBox: { alignSelf: 'flex-start', borderWidth: 1.5, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 1, marginTop: 5 },
-  plate: { fontFamily: FONTS.monoBold, fontSize: 13, letterSpacing: 0.5 },
   orderKicker: { fontFamily: FONTS.bold, fontSize: 11, letterSpacing: 0.6 },
   primary: { borderRadius: METRICS.radiusCard, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 96, ...SHADOWS.sos },
   primaryIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
@@ -457,11 +454,21 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 4 },
   sectionTitle: { fontFamily: FONTS.extraBold, fontSize: TYPOGRAPHY.base },
   sectionMeta: { fontFamily: FONTS.regular, fontSize: 12, flexShrink: 1, textAlign: 'right' },
-  fuelViewDetail: { fontFamily: FONTS.bold, fontSize: 13 },
+  fuelHeaderIcon: { width: 32, height: 32, borderRadius: 10, borderCurve: 'continuous', backgroundColor: 'rgba(255, 107, 53, 0.14)', alignItems: 'center', justifyContent: 'center' },
+  fuelMetaSub: { fontFamily: FONTS.regular, fontSize: 11, marginTop: 1 },
+  fuelDetailPill: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  fuelViewDetail: { fontFamily: FONTS.bold, fontSize: 12 },
+  fuelGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  fuelMiniCard: { width: '48.5%', borderRadius: 12, borderCurve: 'continuous', borderWidth: 1, paddingHorizontal: 10, paddingVertical: 9, gap: 5 },
+  fuelMiniTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  fuelTagBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderCurve: 'continuous' },
+  fuelTagText: { fontFamily: FONTS.extraBold, fontSize: 10 },
+  fuelMiniName: { flex: 1, fontFamily: FONTS.medium, fontSize: 11 },
+  fuelMiniPrice: { fontFamily: FONTS.monoBold, fontSize: 14, fontVariant: ['tabular-nums'] },
   fuelDot: { width: 8, height: 8, borderRadius: 4 },
   gasRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
   gasLabel: { flex: 1, fontFamily: FONTS.semiBold, fontSize: TYPOGRAPHY.sm },
-  gasPrice: { fontFamily: FONTS.monoBold, fontSize: TYPOGRAPHY.sm },
+  gasPrice: { fontFamily: FONTS.monoBold, fontSize: TYPOGRAPHY.sm, fontVariant: ['tabular-nums'] },
   promo: { width: 230, borderRadius: METRICS.radiusCard, borderWidth: 1, padding: 14, gap: 6 },
   promoTitle: { fontFamily: FONTS.extraBold, fontSize: TYPOGRAPHY.sm },
   promoBody: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },

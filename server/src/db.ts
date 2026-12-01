@@ -285,7 +285,7 @@ export interface UserRow {
   plan: string; plan_expires_at: number | null; notifications_seen_at: number;
 }
 
-export type Plan = 'free' | 'premium';
+export type Plan = 'free' | 'resos' | 'premium';
 
 export interface PublicUser {
   id: number; email: string; role: Role; name: string; phone: string;
@@ -317,10 +317,11 @@ const DAY_MS = 86_400_000;
 
 /** Gói đang hiệu lực theo giờ SERVER. Giá trị lạ (dữ liệu cũ / sửa tay) coi như free. */
 export function planState(u: Pick<UserRow, 'plan' | 'plan_expires_at'>, now: number): { plan: Plan; premiumActive: boolean; planDaysLeft: number | null } {
-  const plan: Plan = u.plan === 'premium' ? 'premium' : 'free';
+  const plan: Plan = u.plan === 'premium' ? 'premium' : u.plan === 'resos' ? 'resos' : 'free';
   const exp = u.plan_expires_at ?? null;
-  const premiumActive = plan === 'premium' && (exp == null || exp > now);
-  return { plan, premiumActive, planDaysLeft: premiumActive && exp != null ? Math.max(1, Math.ceil((exp - now) / DAY_MS)) : null };
+  const active = plan !== 'free' && (exp == null || exp > now);
+  const premiumActive = plan === 'premium' && active;
+  return { plan, premiumActive, planDaysLeft: active && exp != null ? Math.max(1, Math.ceil((exp - now) / DAY_MS)) : null };
 }
 
 export const toPublicUser = (u: UserRow, now: number = Date.now()): PublicUser => ({
@@ -740,7 +741,7 @@ export class Store {
         notifications_seen_at, active, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
       .run(u.email.trim().toLowerCase(), hashPassword(u.password), u.role, u.name.trim(), u.phone ?? '', u.vehiclePlate ?? '', u.unit ?? '',
-        u.username ? u.username.trim().toLowerCase() : null, plan, plan === 'premium' ? (u.planExpiresAt ?? null) : null, t, t, t);
+        u.username ? u.username.trim().toLowerCase() : null, plan, plan !== 'free' ? (u.planExpiresAt ?? null) : null, t, t, t);
     return this.userById(Number(r.lastInsertRowid))!;
   }
   updateUser(id: number, p: Partial<{

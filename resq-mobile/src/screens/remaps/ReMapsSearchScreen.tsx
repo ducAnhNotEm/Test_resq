@@ -8,7 +8,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { LocationGate } from '../../components/LocationGate';
@@ -16,7 +16,7 @@ import { PlaceCard } from '../../components/PlaceCard';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { FONTS, METRICS, TYPOGRAPHY } from '../../theme/tokens';
-import { RootStackParamList } from '../../types';
+import { MainTabParamList, RootStackParamList } from '../../types';
 import { useLocation } from '../../features/location/LocationProvider';
 import { GoongMapView, type MapPoi } from '../../features/route/map/GoongMapView';
 import { CATEGORY_LABEL, accountApi, geoApi, placesApi, type NearbyResult, type PlaceCategory, type PlaceDetail, type PlaceSuggestion, type RankedPlaceDto } from '../../services/api';
@@ -35,7 +35,10 @@ export const ReMapsSearchScreen: React.FC = () => {
   const { colors } = useAppTheme();
   const { mapKey, user } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [cat, setCat] = useState<PlaceCategory | null>(null);
+  const route = useRoute<RouteProp<MainTabParamList, 'ReMapsTab'>>();
+  const [cat, setCat] = useState<PlaceCategory | null>(route.params?.category ?? null);
+  const [radiusM, setRadiusM] = useState<number | undefined>(route.params?.radiusM);
+  const pendingSelectRef = useRef<string | null>(route.params?.selectPlaceId ?? null);
   const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
   const [items, setItems] = useState<RankedPlaceDto[] | null>(null);
@@ -56,21 +59,42 @@ export const ReMapsSearchScreen: React.FC = () => {
 
   useEffect(() => { const t = setTimeout(() => setQ(query.trim()), 350); return () => clearTimeout(t); }, [query]);
 
+  // Đồng bộ khi điều hướng từ màn Giá xăng dầu hoặc Q-Bin với category và bán kính 10 km
+  useEffect(() => {
+    if (route.params?.category) {
+      setCat(route.params.category);
+      setRadiusM(route.params.radiusM ?? 10_000);
+    }
+    if (route.params?.selectPlaceId) {
+      pendingSelectRef.current = route.params.selectPlaceId;
+    }
+  }, [route.params?.category, route.params?.radiusM, route.params?.selectPlaceId]);
+
   // chỉ tải lại khi vị trí dịch > ~100 m (làm tròn 3 chữ số thập phân) / đổi nhóm / đổi từ khóa
   const key = fix ? `${fix.pos[0].toFixed(3)},${fix.pos[1].toFixed(3)}` : '';
   useEffect(() => {
     if (!fix) return;
     let cancelled = false;
     setError(null); setSelected(null);
-    placesApi.nearby({ lat: fix.pos[1], lng: fix.pos[0], category: cat ?? undefined, radiusM: q ? 20_000 : 6000, limit: 25, q: q || undefined })
+    const effectiveRadius = q ? 20_000 : (radiusM ?? (cat === 'fuel' ? 10_000 : 6000));
+    const req = cat === 'fuel'
+      ? placesApi.fuelStationsNearby({ lat: fix.pos[1], lng: fix.pos[0], radiusM: effectiveRadius, limit: 25, q: q || undefined })
+      : placesApi.nearby({ lat: fix.pos[1], lng: fix.pos[0], category: cat ?? undefined, radiusM: effectiveRadius, limit: 25, q: q || undefined });
+    req
       .then(r => {
         if (cancelled) return;
         setItems(r.items); setSearch(r);
-        if (r.mode === 'far' && r.items[0]) setSelected(r.items[0].id);   // xa: vẽ đường tới nơi phù hợp nhất ngay
+        const wanted = pendingSelectRef.current;
+        if (wanted && r.items.some(i => i.id === wanted)) {
+          setSelected(wanted);
+          pendingSelectRef.current = null;
+        } else if (r.mode === 'far' && r.items[0]) {
+          setSelected(r.items[0].id);   // xa: vẽ đường tới nơi phù hợp nhất ngay
+        }
       })
       .catch(e => { if (!cancelled) setError((e as Error).message); });
     return () => { cancelled = true; };
-  }, [key, cat, q]);
+  }, [key, cat, q, radiusM]);
 
   // gợi ý địa điểm trên bản đồ theo từ khóa (gần vị trí hiện tại trước) — mỗi lần gõ chỉ lấy kết quả MỚI NHẤT
   const nearKey = fix ? `${fix.pos[0].toFixed(2)},${fix.pos[1].toFixed(2)}` : '';

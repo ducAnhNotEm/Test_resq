@@ -70,7 +70,7 @@ export interface User {
   avatarUrl?: string;
   /** Tên đăng nhập (gara bắt buộc, khách tùy chọn). Server cũ: không có. */
   username?: string | null;
-  plan?: 'free' | 'premium';
+  plan?: 'free' | 'resos' | 'premium';
   planExpiresAt?: number | null;
   /** Premium còn hiệu lực — server tính bằng giờ SERVER (không dùng đồng hồ điện thoại). */
   premiumActive?: boolean;
@@ -115,8 +115,18 @@ export const accountApi = {
 export interface GasItem { label: string; price: number; unit: string }
 export interface HomePromo { id: string; title: string; body: string; ctaLabel: string | null; ctaUrl: string | null }
 export interface HomeContent { gas: { updatedAt: number; items: GasItem[] } | null; promos: HomePromo[] }
+export interface HomeOverview {
+  ownerName: string;
+  plan: 'free' | 'resos' | 'premium';
+  premiumActive: boolean;
+  planActive?: boolean;
+  planExpiresAt?: number | null;
+  planDaysLeft: number | null;
+  defaultVehicle: { id: string; name: string; plate: string; vin: string | null; color: string | null; isDefault: boolean } | null;
+}
 export const homeApi = {
   content: () => api<HomeContent>('GET', '/api/home/content'),
+  overview: () => api<HomeOverview>('GET', '/api/home/overview'),
 };
 
 // ---- thông báo (server/src/notificationApi.ts): sinh từ nhật ký đơn thật ----
@@ -394,6 +404,16 @@ export const placesApi = {
     return api<Partial<NearbyResult> & { origin: [number, number]; count: number; items: RankedPlaceDto[] }>('GET', `/api/places/nearby?${qs}`, undefined, 30_000)
       .then((r): NearbyResult => ({ mode: 'nearby', searchedRadiusM: p.radiusM ?? 8000, nearestM: null, ...r }));
   },
+  fuelStationsNearby: (p: { lat: number; lng: number; radiusM?: number; limit?: number; openNow?: boolean; q?: string; refine?: boolean }) => {
+    const qs = new URLSearchParams({ lat: String(p.lat), lng: String(p.lng), radiusM: String(p.radiusM ?? 10_000) });
+    if (p.limit) qs.set('limit', String(p.limit));
+    if (p.openNow) qs.set('openNow', '1');
+    if (p.q) qs.set('q', p.q);
+    if (p.refine) qs.set('refine', '1');
+    return api<Partial<NearbyResult> & { origin: [number, number]; count: number; items: RankedPlaceDto[] }>('GET', `/api/fuel-stations/nearby?${qs}`, undefined, 30_000)
+      .then((r): NearbyResult => ({ mode: 'nearby', searchedRadiusM: p.radiusM ?? 10_000, nearestM: null, ...r }))
+      .catch(() => placesApi.nearby({ ...p, category: 'fuel', radiusM: p.radiusM ?? 10_000 }));
+  },
   get: (id: string) => api<PlaceDto>('GET', `/api/places/${encodeURIComponent(id)}`),
 };
 
@@ -453,7 +473,14 @@ export interface QBinChatResponse {
   success: boolean;
   reply: string;
   sources: QBinSourceRef[];
-  mode: 'gemini_rag' | 'keyword_rag';
+  mode: 'gemini_rag' | 'keyword_rag' | 'place_lookup';
+  places?: RankedPlaceDto[];
+  placeIntent?: {
+    category: PlaceCategory;
+    radiusM: number;
+    mode?: 'nearby' | 'far' | 'none';
+    needsLocation?: boolean;
+  };
 }
 
 export const qbinApi = {
@@ -461,5 +488,6 @@ export const qbinApi = {
     message: string,
     history: Array<{ sender: 'user' | 'ai'; text: string }>,
     vehicle?: { name?: string; plate?: string } | null,
-  ) => api<QBinChatResponse>('POST', '/api/qbin/chat', { message, history, vehicle }, 25_000),
+    location?: { lat: number; lng: number } | null,
+  ) => api<QBinChatResponse>('POST', '/api/qbin/chat', { message, history, vehicle, location: location ?? undefined }, 25_000),
 };

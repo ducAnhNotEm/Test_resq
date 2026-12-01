@@ -1,8 +1,7 @@
 // FuelPricesScreen: Màn hình theo dõi giá xăng dầu Việt Nam thời gian thực (VietFuelAPI).
-// Thiết kế cao cấp phong cách automotive (dark navy, lime/teal accents, chữ số lớn, biểu đồ lịch sử SVG).
+// Thiết kế theo chuẩn expo-native-ui: tabular-nums, selectable text, continuous corners, boxShadow, haptics, và hỗ trợ E10/E5.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,14 +12,16 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Defs, LinearGradient as SvgGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { useAppTheme } from '../../context/ThemeContext';
-import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../../theme/tokens';
+import { FONTS, METRICS, TYPOGRAPHY } from '../../theme/tokens';
 import { RootStackParamList } from '../../types';
 import {
   fuelApi,
@@ -31,20 +32,59 @@ import {
   VIETNAM_PROVINCES,
 } from '../../services/fuelApi';
 
-// Bảng màu automotive đặc thù cho xăng dầu
+type FuelFilter = 'all' | 'ron95' | 'bio' | 'diesel';
+
+const FUEL_FILTERS: { key: FuelFilter; label: string }[] = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'ron95', label: 'RON 95' },
+  { key: 'bio', label: 'E10 & E5' },
+  { key: 'diesel', label: 'Dầu DO' },
+];
+
 const FUEL_THEME = {
   navyDark: '#080E1E',
   navyCard: '#111A30',
-  navyCardHover: '#17223F',
-  navyBorder: 'rgba(255, 255, 255, 0.08)',
   accentLime: '#10E79D',
   accentTeal: '#14B8A6',
   accentCyan: '#06B6D4',
+  accentBio: '#22C55E',
   accentAmber: '#F59E0B',
   accentRed: '#EF4444',
-  textMuted: '#94A3B8',
-  textLight: '#F8FAFC',
 };
+
+const CARD_SHADOW_LIGHT = '0 2px 10px rgba(15, 23, 42, 0.06)';
+const CARD_SHADOW_DARK = '0 4px 14px rgba(0, 0, 0, 0.32)';
+const HERO_SHADOW = '0 10px 28px rgba(6, 78, 59, 0.28)';
+
+function triggerSelectionHaptic() {
+  if (process.env.EXPO_OS === 'ios') {
+    void Haptics.selectionAsync();
+  }
+}
+
+function getFuelVisualMeta(item: FuelItem): {
+  accent: string;
+  shortTag: string;
+  icon: keyof typeof Ionicons.glyphMap;
+} {
+  if (item.category === 'e10') {
+    return { accent: FUEL_THEME.accentBio, shortTag: 'E10', icon: 'leaf' };
+  }
+  if (item.category === 'ron92') {
+    return { accent: FUEL_THEME.accentCyan, shortTag: 'E5', icon: 'leaf-outline' };
+  }
+  if (item.category === 'diesel') {
+    return { accent: FUEL_THEME.accentAmber, shortTag: 'DO', icon: 'car-sport' };
+  }
+  if (item.category === 'kerosene' || item.category === 'mazut') {
+    return { accent: '#8B5CF6', shortTag: 'DẦU', icon: 'flame-outline' };
+  }
+  return {
+    accent: FUEL_THEME.accentLime,
+    shortTag: item.name.includes('95-V') ? '95-V' : '95',
+    icon: 'flash',
+  };
+}
 
 export const FuelPricesScreen: React.FC = () => {
   const { colors, isDark } = useAppTheme();
@@ -56,15 +96,15 @@ export const FuelPricesScreen: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<FuelPricesData | null>(null);
 
-  // Vùng đang chọn: '1' hoặc '2'
   const [region, setRegion] = useState<'1' | '2'>('1');
-  // Tỉnh/Thành đang chọn (null = Toàn quốc)
+  const [filter, setFilter] = useState<FuelFilter>('all');
   const [selectedProvince, setSelectedProvince] = useState<FuelProvince | null>(null);
-  // Modal chọn tỉnh thành
   const [provinceModalVisible, setProvinceModalVisible] = useState(false);
   const [provinceSearch, setProvinceSearch] = useState('');
-  // Modal giải thích Vùng 1 vs Vùng 2
   const [regionInfoVisible, setRegionInfoVisible] = useState(false);
+
+  const cardSurface = isDark ? FUEL_THEME.navyCard : colors.bgCard;
+  const cardShadow = isDark ? CARD_SHADOW_DARK : CARD_SHADOW_LIGHT;
 
   const loadData = useCallback(async (isPull = false) => {
     if (isPull) setRefreshing(true);
@@ -72,7 +112,7 @@ export const FuelPricesScreen: React.FC = () => {
     setError(null);
 
     try {
-      const res = await fuelApi.getPrices(selectedProvince?.slug);
+      const res = await fuelApi.getPrices(selectedProvince?.slug, isPull);
       setData(res);
     } catch (e) {
       setError((e as Error).message || 'Không thể tải dữ liệu giá xăng dầu');
@@ -83,11 +123,25 @@ export const FuelPricesScreen: React.FC = () => {
   }, [selectedProvince?.slug]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [loadData]);
 
-  // Khi chọn tỉnh thành mới -> tự động chuyển tab vùng tương ứng với tỉnh đó
+  const handleSelectRegion = (next: '1' | '2') => {
+    if (region !== next) {
+      triggerSelectionHaptic();
+      setRegion(next);
+    }
+  };
+
+  const handleSelectFilter = (next: FuelFilter) => {
+    if (filter !== next) {
+      triggerSelectionHaptic();
+      setFilter(next);
+    }
+  };
+
   const handleSelectProvince = (prov: FuelProvince | null) => {
+    triggerSelectionHaptic();
     setSelectedProvince(prov);
     if (prov) {
       setRegion(prov.region);
@@ -96,7 +150,6 @@ export const FuelPricesScreen: React.FC = () => {
     setProvinceSearch('');
   };
 
-  // Danh sách tỉnh lọc theo từ khóa tìm kiếm
   const filteredProvinces = useMemo(() => {
     if (!provinceSearch.trim()) return VIETNAM_PROVINCES;
     const q = provinceSearch.trim().toLowerCase();
@@ -105,7 +158,6 @@ export const FuelPricesScreen: React.FC = () => {
     );
   }, [provinceSearch]);
 
-  // Nhiên liệu tiêu biểu (RON 95-III) làm thẻ Hero
   const heroFuel = useMemo(() => {
     if (!data?.items?.length) return null;
     return (
@@ -115,15 +167,42 @@ export const FuelPricesScreen: React.FC = () => {
     );
   }, [data?.items]);
 
-  // Danh sách các loại nhiên liệu còn lại
   const listFuels = useMemo(() => {
     if (!data?.items?.length) return [];
-    if (!heroFuel) return data.items;
-    return data.items.filter(x => x.id !== heroFuel.id);
-  }, [data?.items, heroFuel]);
+    const base = filter === 'all' && heroFuel
+      ? data.items.filter(x => x.id !== heroFuel.id)
+      : data.items;
+
+    if (filter === 'all') return base;
+    if (filter === 'ron95') return base.filter(x => x.category === 'ron95');
+    if (filter === 'bio') return base.filter(x => x.category === 'e10' || x.category === 'ron92');
+    if (filter === 'diesel') return base.filter(x => x.category === 'diesel' || x.category === 'kerosene' || x.category === 'mazut');
+    return base;
+  }, [data?.items, heroFuel, filter]);
+
+  const chartColumns = useMemo(() => {
+    const items = data?.items ?? [];
+    const pick = (pred: (x: FuelItem) => boolean, fallbackLabel: string, fallbackR1: number, fallbackR2: number) => {
+      const found = items.find(pred);
+      return {
+        label: fallbackLabel,
+        r1: found?.region1 ?? fallbackR1,
+        r2: found?.region2 ?? fallbackR2,
+      };
+    };
+    return [
+      { ...pick(x => x.category === 'ron95' && x.name.includes('III'), 'RON 95', 23850, 24320), x: 25 },
+      { ...pick(x => x.category === 'e10', 'E10', 23350, 23810), x: 100 },
+      { ...pick(x => x.category === 'ron92', 'E5 RON 92', 22880, 23330), x: 175 },
+      { ...pick(x => x.category === 'diesel', 'Dầu DO', 21250, 21670), x: 250 },
+    ];
+  }, [data?.items]);
 
   const onFindGasStations = () => {
-    (navigation as unknown as { navigate: (n: string) => void }).navigate('ReMapsTab');
+    navigation.navigate('MainTabs', {
+      screen: 'ReMapsTab',
+      params: { category: 'fuel', radiusM: 10_000 },
+    });
   };
 
   return (
@@ -134,16 +213,22 @@ export const FuelPricesScreen: React.FC = () => {
         right={
           <Pressable
             onPress={onFindGasStations}
+            accessibilityRole="button"
             accessibilityLabel="Tìm cây xăng gần đây"
-            style={[styles.headerBtn, { backgroundColor: colors.blueBg }]}
+            style={({ pressed }) => [
+              styles.headerBtn,
+              { backgroundColor: colors.blueBg },
+              pressed && { opacity: 0.8 },
+            ]}
           >
-            <Ionicons name="map-outline" size={17} color={colors.blue} />
+            <Ionicons name="map-outline" size={16} color={colors.blue} />
             <Text style={[styles.headerBtnText, { color: colors.blue }]}>Cây xăng</Text>
           </Pressable>
         }
       />
 
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -158,13 +243,22 @@ export const FuelPricesScreen: React.FC = () => {
         {/* Thanh chọn Khu vực & Tỉnh thành */}
         <View style={styles.filterSection}>
           <View style={styles.filterRow}>
-            {/* Bộ chọn Vùng 1 / Vùng 2 */}
-            <View style={[styles.regionTabs, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]}>
+            <View
+              style={[
+                styles.regionTabs,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: colors.borderSubtle,
+                  boxShadow: cardShadow,
+                },
+              ]}
+            >
               <Pressable
-                onPress={() => setRegion('1')}
+                onPress={() => handleSelectRegion('1')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: region === '1' }}
                 style={[
                   styles.regionTab,
-                  region === '1' && styles.regionTabActive,
                   region === '1' && { backgroundColor: FUEL_THEME.accentTeal },
                 ]}
               >
@@ -179,17 +273,18 @@ export const FuelPricesScreen: React.FC = () => {
               </Pressable>
 
               <Pressable
-                onPress={() => setRegion('2')}
+                onPress={() => handleSelectRegion('2')}
+                accessibilityRole="button"
+                accessibilityState={{ selected: region === '2' }}
                 style={[
                   styles.regionTab,
-                  region === '2' && styles.regionTabActive,
                   region === '2' && { backgroundColor: FUEL_THEME.accentAmber },
                 ]}
               >
                 <Text
                   style={[
                     styles.regionTabText,
-                    region === '2' ? styles.regionTabTextActive : { color: '#78350F' },
+                    region === '2' ? styles.regionTabTextActiveAmber : { color: colors.textSecondary },
                   ]}
                 >
                   Vùng 2 (+2%)
@@ -197,28 +292,39 @@ export const FuelPricesScreen: React.FC = () => {
               </Pressable>
             </View>
 
-            {/* Nút thông tin phân vùng */}
             <Pressable
               onPress={() => setRegionInfoVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Thông tin phân vùng giá"
               hitSlop={8}
-              style={[styles.infoIconBtn, { borderColor: colors.borderSubtle }]}
+              style={[
+                styles.infoIconBtn,
+                { backgroundColor: cardSurface, borderColor: colors.borderSubtle },
+              ]}
             >
               <Ionicons name="information-circle-outline" size={20} color={colors.textSecondary} />
             </Pressable>
           </View>
 
-          {/* Bộ chọn tỉnh thành nhanh */}
           <Pressable
             onPress={() => setProvinceModalVisible(true)}
-            style={[
+            accessibilityRole="button"
+            accessibilityLabel="Chọn tỉnh thành phố"
+            style={({ pressed }) => [
               styles.provincePill,
               {
-                backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard,
+                backgroundColor: cardSurface,
                 borderColor: selectedProvince ? FUEL_THEME.accentTeal : colors.borderSubtle,
+                boxShadow: cardShadow,
               },
+              pressed && { opacity: 0.9 },
             ]}
           >
-            <Ionicons name="location-sharp" size={16} color={selectedProvince ? FUEL_THEME.accentTeal : colors.textSecondary} />
+            <Ionicons
+              name="location-sharp"
+              size={16}
+              color={selectedProvince ? FUEL_THEME.accentTeal : colors.textSecondary}
+            />
             <Text style={[styles.provincePillText, { color: colors.textPrimary }]} numberOfLines={1}>
               {selectedProvince ? `${selectedProvince.name} (Vùng ${selectedProvince.region})` : 'Toàn quốc (Chọn tỉnh thành)'}
             </Text>
@@ -228,7 +334,8 @@ export const FuelPricesScreen: React.FC = () => {
                   e.stopPropagation();
                   handleSelectProvince(null);
                 }}
-                hitSlop={6}
+                hitSlop={8}
+                accessibilityLabel="Xóa tỉnh đã chọn"
               >
                 <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
               </Pressable>
@@ -244,7 +351,7 @@ export const FuelPricesScreen: React.FC = () => {
             <Ionicons name="alert-circle-outline" size={28} color={colors.sos} />
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={[styles.errorTitle, { color: colors.sos }]}>Không tải được dữ liệu giá xăng</Text>
-              <Text style={[styles.errorBody, { color: colors.textPrimary }]}>{error}</Text>
+              <Text selectable style={[styles.errorBody, { color: colors.textPrimary }]}>{error}</Text>
               <Pressable onPress={() => loadData()} style={[styles.retryBtn, { backgroundColor: colors.sos }]}>
                 <Text style={styles.retryBtnText}>Thử tải lại</Text>
               </Pressable>
@@ -255,85 +362,145 @@ export const FuelPricesScreen: React.FC = () => {
         {/* Trạng thái đang tải (Skeleton) */}
         {loading && !refreshing && !data ? (
           <View style={styles.skeletonWrap}>
-            <View style={[styles.skeletonHero, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]} />
-            <View style={[styles.skeletonRow, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]} />
-            <View style={[styles.skeletonRow, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]} />
+            <View style={[styles.skeletonHero, { backgroundColor: cardSurface }]} />
+            <View style={[styles.skeletonRow, { backgroundColor: cardSurface }]} />
+            <View style={[styles.skeletonRow, { backgroundColor: cardSurface }]} />
           </View>
         ) : null}
 
-        {/* Nội dung chính khi đã có dữ liệu */}
+        {/* Nội dung chính */}
         {data ? (
           <>
-            {/* THẺ HERO: Loại nhiên liệu tiêu biểu (RON 95-III) */}
-            {heroFuel ? (
-              <View style={[styles.heroCard, { backgroundColor: isDark ? FUEL_THEME.navyCard : '#0F172A' }]}>
-                {/* Glow accent bar ở cạnh trên */}
-                <View style={[styles.heroAccentBar, { backgroundColor: FUEL_THEME.accentLime }]} />
-
+            {/* THẺ HERO: RON 95-III với LinearGradient */}
+            {heroFuel && filter === 'all' ? (
+              <LinearGradient
+                colors={isDark ? ['#0F2933', '#111A30', '#0B1324'] : ['#0F172A', '#132E3B', '#0F172A']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.heroCard, { boxShadow: HERO_SHADOW }]}
+              >
                 <View style={styles.heroTop}>
                   <View style={styles.badgeRow}>
-                    <View style={[styles.octaneBadge, { backgroundColor: 'rgba(16, 231, 157, 0.15)', borderColor: FUEL_THEME.accentLime }]}>
-                      <Ionicons name="flash" size={13} color={FUEL_THEME.accentLime} />
-                      <Text style={[styles.octaneBadgeText, { color: FUEL_THEME.accentLime }]}>95 Octane</Text>
+                    <View style={styles.octaneBadge}>
+                      <Ionicons name="flash" size={12} color={FUEL_THEME.accentLime} />
+                      <Text style={styles.octaneBadgeText}>95 Octane</Text>
                     </View>
                     <View style={styles.heroTag}>
                       <Text style={styles.heroTagText}>{heroFuel.badge}</Text>
                     </View>
                   </View>
 
-                  <Text style={styles.heroRegionBadge}>
-                    Vùng {region}
-                  </Text>
+                  <View style={styles.heroRegionPill}>
+                    <Text style={styles.heroRegionBadge}>Vùng {region}</Text>
+                  </View>
                 </View>
 
                 <Text style={styles.heroName}>{heroFuel.name}</Text>
                 <Text style={styles.heroDesc}>{heroFuel.recommendedFor}</Text>
 
                 <View style={styles.heroPriceRow}>
-                  <Text style={[styles.heroPrice, { color: FUEL_THEME.accentLime }]}>
-                    {region === '1' ? heroFuel.region1.toLocaleString('vi-VN') : heroFuel.region2.toLocaleString('vi-VN')}
+                  <Text selectable style={styles.heroPrice}>
+                    {(region === '1' ? heroFuel.region1 : heroFuel.region2).toLocaleString('vi-VN')}
                   </Text>
                   <Text style={styles.heroUnit}>đ/lít</Text>
+                  {typeof heroFuel.changePct === 'number' && heroFuel.changePct !== 0 ? (
+                    <View
+                      style={[
+                        styles.changePill,
+                        {
+                          backgroundColor: heroFuel.changePct > 0
+                            ? 'rgba(239, 68, 68, 0.18)'
+                            : 'rgba(16, 231, 157, 0.18)',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={heroFuel.changePct > 0 ? 'trending-up' : 'trending-down'}
+                        size={12}
+                        color={heroFuel.changePct > 0 ? '#FCA5A5' : FUEL_THEME.accentLime}
+                      />
+                      <Text
+                        style={[
+                          styles.changePillText,
+                          { color: heroFuel.changePct > 0 ? '#FCA5A5' : FUEL_THEME.accentLime },
+                        ]}
+                      >
+                        {heroFuel.changePct > 0 ? `+${heroFuel.changePct}%` : `${heroFuel.changePct}%`}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
-                {/* So sánh giá giữa 2 vùng */}
                 <View style={styles.heroCompareBox}>
                   <View style={styles.compareItem}>
                     <Text style={styles.compareLabel}>Vùng 1 (Chuẩn)</Text>
-                    <Text style={styles.compareVal}>{formatFuelPrice(heroFuel.region1)}</Text>
+                    <Text selectable style={styles.compareVal}>{formatFuelPrice(heroFuel.region1)}</Text>
                   </View>
                   <View style={styles.compareDivider} />
                   <View style={styles.compareItem}>
                     <Text style={styles.compareLabel}>Vùng 2 (+{heroFuel.diffVnd} đ)</Text>
-                    <Text style={styles.compareVal}>{formatFuelPrice(heroFuel.region2)}</Text>
+                    <Text selectable style={styles.compareVal}>{formatFuelPrice(heroFuel.region2)}</Text>
                   </View>
                 </View>
-              </View>
+              </LinearGradient>
             ) : null}
+
+            {/* BỘ LỌC NHANH LOẠI NHIÊN LIỆU (bao gồm E10 & E5) */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterChipsRow}
+            >
+              {FUEL_FILTERS.map((f) => {
+                const active = filter === f.key;
+                return (
+                  <Pressable
+                    key={f.key}
+                    onPress={() => handleSelectFilter(f.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active ? FUEL_THEME.accentTeal : cardSurface,
+                        borderColor: active ? FUEL_THEME.accentTeal : colors.borderSubtle,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        { color: active ? '#042F2E' : colors.textSecondary },
+                      ]}
+                    >
+                      {f.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
             {/* TIÊU ĐỀ DANH SÁCH NHIÊN LIỆU */}
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
                 <Ionicons name="speedometer-outline" size={18} color={FUEL_THEME.accentTeal} />
                 <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
-                  Bảng giá bán lẻ toàn quốc
+                  Bảng giá bán lẻ
                 </Text>
               </View>
               <Text style={[styles.sectionSubtitle, { color: colors.textSecondary }]}>
-                Áp dụng Vùng {region}
+                Áp dụng Vùng {region} · {listFuels.length} loại
               </Text>
             </View>
 
-            {/* DANH SÁCH CÁC THẺ NHIÊN LIỆU KHÁC */}
+            {/* DANH SÁCH CÁC THẺ NHIÊN LIỆU */}
             <View style={styles.cardsGrid}>
               {listFuels.map((item) => {
                 const currentPrice = region === '1' ? item.region1 : item.region2;
                 const altPrice = region === '1' ? item.region2 : item.region1;
                 const altRegion = region === '1' ? 'Vùng 2' : 'Vùng 1';
-
-                const isDiesel = item.category === 'diesel';
-                const is92 = item.category === 'ron92';
-                const iconColor = isDiesel ? FUEL_THEME.accentAmber : is92 ? FUEL_THEME.accentCyan : FUEL_THEME.accentLime;
+                const visual = getFuelVisualMeta(item);
+                const isBio = item.category === 'e10' || item.category === 'ron92';
 
                 return (
                   <View
@@ -341,15 +508,16 @@ export const FuelPricesScreen: React.FC = () => {
                     style={[
                       styles.fuelCard,
                       {
-                        backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard,
-                        borderColor: colors.borderSubtle,
+                        backgroundColor: cardSurface,
+                        borderColor: isBio ? `${visual.accent}45` : colors.borderSubtle,
+                        boxShadow: cardShadow,
                       },
                     ]}
                   >
                     <View style={styles.cardHeader}>
                       <View style={styles.cardHeaderLeft}>
-                        <View style={[styles.fuelIconCircle, { backgroundColor: `${iconColor}20` }]}>
-                          <Ionicons name="water" size={17} color={iconColor} />
+                        <View style={[styles.fuelIconCircle, { backgroundColor: `${visual.accent}1F` }]}>
+                          <Ionicons name={visual.icon} size={17} color={visual.accent} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.cardFuelName, { color: colors.textPrimary }]} numberOfLines={1}>
@@ -360,16 +528,17 @@ export const FuelPricesScreen: React.FC = () => {
                           </Text>
                         </View>
                       </View>
+
+                      <View style={[styles.shortTagPill, { backgroundColor: `${visual.accent}1A`, borderColor: `${visual.accent}55` }]}>
+                        <Text style={[styles.shortTagText, { color: visual.accent }]}>{visual.shortTag}</Text>
+                      </View>
                     </View>
 
-                    {/* Giá hiển thị chữ lớn */}
                     <View style={styles.cardPriceRow}>
-                      <Text style={[styles.cardPrice, { color: iconColor }]}>
+                      <Text selectable style={[styles.cardPrice, { color: isDark ? visual.accent : colors.textPrimary }]}>
                         {currentPrice.toLocaleString('vi-VN')}
                       </Text>
-                      <Text style={[styles.cardUnit, { color: colors.textSecondary }]}>
-                        đ/lít
-                      </Text>
+                      <Text style={[styles.cardUnit, { color: colors.textSecondary }]}>đ/lít</Text>
                     </View>
 
                     <Text style={[styles.cardRecommended, { color: colors.textSecondary }]} numberOfLines={2}>
@@ -380,7 +549,7 @@ export const FuelPricesScreen: React.FC = () => {
                       <Text style={[styles.cardAltLabel, { color: colors.textSecondary }]}>
                         {altRegion}:
                       </Text>
-                      <Text style={[styles.cardAltPrice, { color: colors.textPrimary }]}>
+                      <Text selectable style={[styles.cardAltPrice, { color: colors.textPrimary }]}>
                         {formatFuelPrice(altPrice)}
                       </Text>
                       <View style={styles.cardDiffPill}>
@@ -394,15 +563,24 @@ export const FuelPricesScreen: React.FC = () => {
               })}
             </View>
 
-            {/* BIỂU ĐỒ SO SÁNH GIÁ VÙNG 1 VS VÙNG 2 (SVG) */}
-            <View style={[styles.chartCard, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard, borderColor: colors.borderSubtle }]}>
+            {/* BIỂU ĐỒ SO SÁNH GIÁ VÙNG 1 VS VÙNG 2 (SVG ĐỘNG) */}
+            <View
+              style={[
+                styles.chartCard,
+                {
+                  backgroundColor: cardSurface,
+                  borderColor: colors.borderSubtle,
+                  boxShadow: cardShadow,
+                },
+              ]}
+            >
               <View style={styles.chartHeader}>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={[styles.chartTitle, { color: colors.textPrimary }]}>
                     So sánh Vùng 1 & Vùng 2
                   </Text>
                   <Text style={[styles.chartSubtitle, { color: colors.textSecondary }]}>
-                    Mức chênh lệch tối đa 2% theo Nghị định 80/2023
+                    Gồm RON 95, E10, E5 RON 92 và Dầu DO
                   </Text>
                 </View>
                 <View style={styles.chartLegend}>
@@ -417,68 +595,51 @@ export const FuelPricesScreen: React.FC = () => {
                 </View>
               </View>
 
-              {/* Render biểu đồ thanh cột kép SVG */}
               <View style={styles.svgWrap}>
-                <Svg height="160" width="100%" viewBox="0 0 320 160">
+                <Svg height="164" width="100%" viewBox="0 0 320 164">
                   <Defs>
-                    <LinearGradient id="tealGrad" x1="0" y1="0" x2="0" y2="1">
+                    <SvgGradient id="tealGrad" x1="0" y1="0" x2="0" y2="1">
                       <Stop offset="0" stopColor={FUEL_THEME.accentTeal} stopOpacity="1" />
-                      <Stop offset="1" stopColor="#0D9488" stopOpacity="0.8" />
-                    </LinearGradient>
-                    <LinearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
+                      <Stop offset="1" stopColor="#0D9488" stopOpacity="0.82" />
+                    </SvgGradient>
+                    <SvgGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
                       <Stop offset="0" stopColor={FUEL_THEME.accentAmber} stopOpacity="1" />
-                      <Stop offset="1" stopColor="#D97706" stopOpacity="0.8" />
-                    </LinearGradient>
+                      <Stop offset="1" stopColor="#D97706" stopOpacity="0.82" />
+                    </SvgGradient>
                   </Defs>
 
-                  {/* Đường kẻ ngang phụ */}
                   <Path d="M 10 30 L 310 30" stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'} strokeWidth="1" strokeDasharray="4 4" />
                   <Path d="M 10 75 L 310 75" stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'} strokeWidth="1" strokeDasharray="4 4" />
                   <Path d="M 10 120 L 310 120" stroke={isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)'} strokeWidth="1" />
 
-                  {/* 4 Nhóm cột: RON 95, RON 92, DO, Dầu hỏa */}
-                  {[
-                    { label: 'RON 95', r1: 23850, r2: 24320, x: 25 },
-                    { label: 'E5 RON 92', r1: 22750, r2: 23200, x: 100 },
-                    { label: 'Dầu DO', r1: 20890, r2: 21300, x: 175 },
-                    { label: 'Dầu hỏa', r1: 20930, r2: 21340, x: 250 },
-                  ].map((col, idx) => {
-                    // Tỉ lệ scale chiều cao cột
+                  {chartColumns.map((col, idx) => {
                     const minP = 18000;
-                    const maxP = 26000;
-                    const h1 = Math.max(20, ((col.r1 - minP) / (maxP - minP)) * 95);
-                    const h2 = Math.max(20, ((col.r2 - minP) / (maxP - minP)) * 95);
+                    const maxP = 26500;
+                    const h1 = Math.max(20, Math.min(96, ((col.r1 - minP) / (maxP - minP)) * 96));
+                    const h2 = Math.max(20, Math.min(96, ((col.r2 - minP) / (maxP - minP)) * 96));
 
                     return (
                       <React.Fragment key={idx}>
-                        {/* Cột Vùng 1 */}
-                        <Rect
-                          x={col.x}
-                          y={120 - h1}
-                          width="18"
-                          height={h1}
-                          rx="4"
-                          fill="url(#tealGrad)"
-                        />
-                        {/* Cột Vùng 2 */}
-                        <Rect
-                          x={col.x + 22}
-                          y={120 - h2}
-                          width="18"
-                          height={h2}
-                          rx="4"
-                          fill="url(#amberGrad)"
-                        />
-                        {/* Nhãn loại xăng bên dưới */}
+                        <Rect x={col.x} y={120 - h1} width="18" height={h1} rx="4" fill="url(#tealGrad)" />
+                        <Rect x={col.x + 22} y={120 - h2} width="18" height={h2} rx="4" fill="url(#amberGrad)" />
                         <SvgText
                           x={col.x + 20}
-                          y="142"
+                          y="140"
                           fontSize="10"
                           fontWeight="bold"
                           textAnchor="middle"
-                          fill={isDark ? '#94A3B8' : '#64748B'}
+                          fill={isDark ? '#CBD5E1' : '#475569'}
                         >
                           {col.label}
+                        </SvgText>
+                        <SvgText
+                          x={col.x + 20}
+                          y="154"
+                          fontSize="9"
+                          textAnchor="middle"
+                          fill={isDark ? '#64748B' : '#94A3B8'}
+                        >
+                          {(col.r1 / 1000).toFixed(2)}k
                         </SvgText>
                       </React.Fragment>
                     );
@@ -504,7 +665,7 @@ export const FuelPricesScreen: React.FC = () => {
               </View>
 
               <Text style={[styles.disclaimerText, { color: colors.textSecondary }]}>
-                * Giá bán lẻ xăng dầu áp dụng thống nhất theo chu kỳ điều hành của Liên Bộ Công Thương - Tài chính. Vùng 2 áp dụng cho vùng sâu, vùng xa, hải đảo có chi phí vận chuyển cao.
+                * Giá bán lẻ xăng dầu áp dụng thống nhất theo chu kỳ điều hành của Liên Bộ Công Thương - Tài chính. Xăng sinh học E10 & E5 giúp giảm phát thải, phù hợp với lộ trình nhiên liệu sạch.
               </Text>
             </View>
 
@@ -515,7 +676,7 @@ export const FuelPricesScreen: React.FC = () => {
               accessibilityLabel="Tìm trạm xăng trên bản đồ ReMaps"
               style={({ pressed }) => [
                 styles.actionBtn,
-                { backgroundColor: colors.blue },
+                { backgroundColor: colors.blue, boxShadow: cardShadow },
                 pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
               ]}
             >
@@ -534,7 +695,7 @@ export const FuelPricesScreen: React.FC = () => {
         onRequestClose={() => setProvinceModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]}>
+          <View style={[styles.modalSheet, { backgroundColor: cardSurface }]}>
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Chọn Tỉnh / Thành phố</Text>
@@ -551,7 +712,6 @@ export const FuelPricesScreen: React.FC = () => {
               </Pressable>
             </View>
 
-            {/* Ô tìm kiếm tỉnh */}
             <View style={[styles.searchBox, { backgroundColor: isDark ? FUEL_THEME.navyDark : colors.bgSubtle, borderColor: colors.borderSubtle }]}>
               <Ionicons name="search" size={18} color={colors.textSecondary} />
               <TextInput
@@ -569,7 +729,6 @@ export const FuelPricesScreen: React.FC = () => {
               ) : null}
             </View>
 
-            {/* Tùy chọn Toàn quốc */}
             <Pressable
               onPress={() => handleSelectProvince(null)}
               style={[
@@ -589,7 +748,6 @@ export const FuelPricesScreen: React.FC = () => {
               {!selectedProvince ? <Ionicons name="checkmark-circle" size={20} color={FUEL_THEME.accentTeal} /> : null}
             </Pressable>
 
-            {/* Danh sách 63 tỉnh */}
             <ScrollView style={styles.provinceList} keyboardShouldPersistTaps="handled">
               {filteredProvinces.map((prov) => {
                 const isSelected = selectedProvince?.id === prov.id;
@@ -635,8 +793,8 @@ export const FuelPricesScreen: React.FC = () => {
         animationType="fade"
         onRequestClose={() => setRegionInfoVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.infoModalCard, { backgroundColor: isDark ? FUEL_THEME.navyCard : colors.bgCard }]}>
+        <View style={[styles.modalOverlay, { justifyContent: 'center' }]}>
+          <View style={[styles.infoModalCard, { backgroundColor: cardSurface, boxShadow: cardShadow }]}>
             <View style={styles.infoModalHeader}>
               <Ionicons name="information-circle" size={24} color={FUEL_THEME.accentTeal} />
               <Text style={[styles.infoModalTitle, { color: colors.textPrimary }]}>Quy định Phân vùng giá</Text>
@@ -646,17 +804,17 @@ export const FuelPricesScreen: React.FC = () => {
               Theo quy định của Bộ Công Thương và các thương nhân đầu mối xăng dầu (Petrolimex, PVOil...):
             </Text>
 
-            <View style={styles.infoBlock}>
+            <View style={[styles.infoBlock, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : colors.bgSubtle }]}>
               <Text style={[styles.infoBlockTitle, { color: FUEL_THEME.accentTeal }]}>• Vùng 1 (Giá chuẩn):</Text>
               <Text style={[styles.infoBlockText, { color: colors.textPrimary }]}>
                 Bao gồm các tỉnh, thành phố gần cảng biển, kho đầu mối, các nhà máy lọc dầu có chi phí phân phối thấp (như Hà Nội, TP.HCM, Đà Nẵng, Hải Phòng, Cần Thơ...).
               </Text>
             </View>
 
-            <View style={styles.infoBlock}>
+            <View style={[styles.infoBlock, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : colors.bgSubtle }]}>
               <Text style={[styles.infoBlockTitle, { color: FUEL_THEME.accentAmber }]}>• Vùng 2 (Tối đa +2%):</Text>
               <Text style={[styles.infoBlockText, { color: colors.textPrimary }]}>
-                Gồm 15 tỉnh miền núi, vùng sâu, vùng xa, hải đảo có địa bàn vận chuyển khó khăn (như Hà Giang, Cao Bằng, Sơn La, Lào Cai, Kon Tum, Gia Lai, Đắk Lắk, Lâm Đồng...).
+                Gồm các tỉnh miền núi, vùng sâu, vùng xa, hải đảo có địa bàn vận chuyển khó khăn (như Hà Giang, Cao Bằng, Sơn La, Lào Cai, Kon Tum, Gia Lai, Đắk Lắk, Lâm Đồng...).
               </Text>
             </View>
 
@@ -675,13 +833,13 @@ export const FuelPricesScreen: React.FC = () => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  scroll: { padding: 16, gap: 16 },
+  scroll: { padding: 16, gap: 14 },
 
   headerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
+    gap: 5,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: METRICS.radiusPill,
   },
@@ -690,26 +848,23 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  // Bộ lọc vùng và tỉnh
   filterSection: { gap: 10 },
   filterRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   regionTabs: {
     flex: 1,
     flexDirection: 'row',
-    borderRadius: METRICS.radiusBtn,
-    padding: 3,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    padding: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
   },
   regionTab: {
     flex: 1,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: METRICS.radiusBtn - 2,
-  },
-  regionTabActive: {
-    ...SHADOWS.card,
+    borderRadius: 10,
+    borderCurve: 'continuous',
   },
   regionTabText: {
     fontFamily: FONTS.bold,
@@ -718,10 +873,13 @@ const styles = StyleSheet.create({
   regionTabTextActive: {
     color: '#042F2E',
   },
+  regionTabTextActiveAmber: {
+    color: '#451A03',
+  },
   infoIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -732,8 +890,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: METRICS.radiusBtn,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     borderWidth: 1,
   },
   provincePillText: {
@@ -742,45 +901,39 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  // Thẻ Hero RON 95
   heroCard: {
-    borderRadius: 20,
+    borderRadius: 22,
+    borderCurve: 'continuous',
     padding: 18,
-    overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(16, 231, 157, 0.25)',
-    ...SHADOWS.sos,
-  },
-  heroAccentBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
   },
   heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   octaneBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: METRICS.radiusPill,
+    backgroundColor: 'rgba(16, 231, 157, 0.14)',
     borderWidth: 1,
+    borderColor: 'rgba(16, 231, 157, 0.5)',
   },
   octaneBadgeText: {
+    color: FUEL_THEME.accentLime,
     fontFamily: FONTS.extraBold,
     fontSize: 11,
   },
   heroTag: {
     backgroundColor: 'rgba(255,255,255,0.1)',
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: METRICS.radiusPill,
   },
@@ -789,10 +942,16 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 11,
   },
+  heroRegionPill: {
+    backgroundColor: 'rgba(20, 184, 166, 0.16)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: METRICS.radiusPill,
+  },
   heroRegionBadge: {
-    color: FUEL_THEME.accentTeal,
+    color: FUEL_THEME.accentLime,
     fontFamily: FONTS.bold,
-    fontSize: 12,
+    fontSize: 11,
   },
   heroName: {
     color: '#FFFFFF',
@@ -805,7 +964,7 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     fontSize: 12,
     marginTop: 2,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   heroPriceRow: {
     flexDirection: 'row',
@@ -814,33 +973,70 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   heroPrice: {
+    color: FUEL_THEME.accentLime,
     fontFamily: FONTS.extraBold,
     fontSize: 38,
     lineHeight: 44,
+    fontVariant: ['tabular-nums'],
   },
   heroUnit: {
     color: '#94A3B8',
     fontFamily: FONTS.bold,
     fontSize: 15,
   },
+  changePill: {
+    marginLeft: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: METRICS.radiusPill,
+  },
+  changePillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
+  },
   heroCompareBox: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    borderRadius: 12,
-    padding: 10,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    padding: 11,
     alignItems: 'center',
   },
   compareItem: { flex: 1, alignItems: 'center' },
-  compareDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.1)' },
+  compareDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.12)' },
   compareLabel: { color: '#94A3B8', fontFamily: FONTS.medium, fontSize: 11 },
-  compareVal: { color: '#F8FAFC', fontFamily: FONTS.bold, fontSize: 13, marginTop: 2 },
+  compareVal: {
+    color: '#F8FAFC',
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
 
-  // Tiêu đề mục
+  filterChipsRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: METRICS.radiusPill,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+  },
+
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    marginTop: 2,
   },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sectionTitle: {
@@ -852,19 +1048,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  // Grid thẻ nhiên liệu
   cardsGrid: { gap: 12 },
   fuelCard: {
-    borderRadius: 16,
+    borderRadius: 18,
+    borderCurve: 'continuous',
     padding: 16,
     borderWidth: 1,
-    ...SHADOWS.card,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 10,
+    gap: 8,
   },
   cardHeaderLeft: {
     flexDirection: 'row',
@@ -873,9 +1069,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   fuelIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -888,6 +1084,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 1,
   },
+  shortTagPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: METRICS.radiusPill,
+    borderWidth: 1,
+  },
+  shortTagText: {
+    fontFamily: FONTS.extraBold,
+    fontSize: 11,
+  },
   cardPriceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -897,6 +1103,7 @@ const styles = StyleSheet.create({
   cardPrice: {
     fontFamily: FONTS.extraBold,
     fontSize: 28,
+    fontVariant: ['tabular-nums'],
   },
   cardUnit: {
     fontFamily: FONTS.bold,
@@ -905,7 +1112,7 @@ const styles = StyleSheet.create({
   cardRecommended: {
     fontFamily: FONTS.regular,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
     marginBottom: 12,
   },
   cardFooter: {
@@ -922,10 +1129,11 @@ const styles = StyleSheet.create({
   cardAltPrice: {
     fontFamily: FONTS.semiBold,
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   cardDiffPill: {
     marginLeft: 'auto',
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: METRICS.radiusPill,
@@ -934,20 +1142,21 @@ const styles = StyleSheet.create({
     color: FUEL_THEME.accentAmber,
     fontFamily: FONTS.bold,
     fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
 
-  // Biểu đồ so sánh
   chartCard: {
-    borderRadius: 16,
+    borderRadius: 18,
+    borderCurve: 'continuous',
     padding: 16,
     borderWidth: 1,
     gap: 12,
-    ...SHADOWS.card,
   },
   chartHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
   },
   chartTitle: {
     fontFamily: FONTS.bold,
@@ -968,9 +1177,9 @@ const styles = StyleSheet.create({
   legendText: { fontFamily: FONTS.medium, fontSize: 11 },
   svgWrap: { alignItems: 'center' },
 
-  // Thông tin nguồn
   metaCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 14,
     gap: 8,
   },
@@ -991,16 +1200,15 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 
-  // Nút hành động
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 48,
-    borderRadius: METRICS.radiusBtn,
-    marginTop: 4,
-    ...SHADOWS.card,
+    height: 50,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    marginTop: 2,
   },
   actionBtnText: {
     color: '#FFFFFF',
@@ -1008,16 +1216,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
-  // Skeleton
   skeletonWrap: { gap: 14 },
-  skeletonHero: { height: 180, borderRadius: 20, opacity: 0.5 },
-  skeletonRow: { height: 90, borderRadius: 16, opacity: 0.5 },
+  skeletonHero: { height: 184, borderRadius: 22, borderCurve: 'continuous', opacity: 0.5 },
+  skeletonRow: { height: 96, borderRadius: 18, borderCurve: 'continuous', opacity: 0.5 },
 
-  // Error card
   errorCard: {
     flexDirection: 'row',
     padding: 16,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     borderWidth: 1,
     gap: 12,
   },
@@ -1032,7 +1239,6 @@ const styles = StyleSheet.create({
   },
   retryBtnText: { color: '#FFFFFF', fontFamily: FONTS.bold, fontSize: 12 },
 
-  // Modal Sheet
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.65)',
@@ -1042,6 +1248,7 @@ const styles = StyleSheet.create({
     height: '75%',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderCurve: 'continuous',
     paddingTop: 18,
     paddingHorizontal: 16,
   },
@@ -1059,7 +1266,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     height: 42,
-    borderRadius: METRICS.radiusBtn,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     borderWidth: 1,
     gap: 8,
     marginBottom: 10,
@@ -1086,33 +1294,33 @@ const styles = StyleSheet.create({
   },
   regionTagSmallText: { fontFamily: FONTS.bold, fontSize: 11 },
 
-  // Info Modal
   infoModalCard: {
     margin: 24,
     borderRadius: 20,
+    borderCurve: 'continuous',
     padding: 20,
     alignSelf: 'center',
     maxWidth: 400,
     gap: 12,
-    ...SHADOWS.card,
   },
   infoModalHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   infoModalTitle: { fontFamily: FONTS.bold, fontSize: 16 },
   infoModalBody: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18 },
   infoBlock: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    padding: 12,
     gap: 4,
   },
   infoBlockTitle: { fontFamily: FONTS.bold, fontSize: 12 },
   infoBlockText: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17 },
   infoCloseBtn: {
-    height: 40,
-    borderRadius: METRICS.radiusBtn,
+    height: 42,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 6,
+    marginTop: 4,
   },
   infoCloseBtnText: { color: '#FFFFFF', fontFamily: FONTS.bold, fontSize: 13 },
 });

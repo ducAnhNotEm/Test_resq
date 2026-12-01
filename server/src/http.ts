@@ -266,11 +266,11 @@ export function createApp(deps: AppDeps) {
     if (!u) throw new ApiError(404, 'user_not_found', 'Không tìm thấy người dùng');
     return { ...toPublicUser(u), recentOrders: store.listOrders({ ...(u.role === 'staff' ? { staffId: u.id } : { customerId: u.id }), limit: 10 }).items };
   });
-  // Gói: 'free' | 'premium'. Hạn = epoch ms (admin chọn NGÀY → app web gửi 23:59:59 giờ VN của ngày đó) hoặc null.
+  // Gói: 'free' | 'resos' | 'premium'. Hạn = epoch ms (admin chọn NGÀY → app web gửi 23:59:59 giờ VN của ngày đó) hoặc null.
   const planFields = (body: Record<string, unknown>) => {
-    let plan: 'free' | 'premium' | undefined;
+    let plan: 'free' | 'resos' | 'premium' | undefined;
     if (body.plan !== undefined) {
-      if (body.plan !== 'free' && body.plan !== 'premium') throw bad('Gói không hợp lệ (free / premium)', 'invalid_plan');
+      if (body.plan !== 'free' && body.plan !== 'resos' && body.plan !== 'premium') throw bad('Gói không hợp lệ (free / resos / premium)', 'invalid_plan');
       plan = body.plan;
     }
     let planExpiresAt: number | null | undefined;
@@ -411,7 +411,6 @@ export function createApp(deps: AppDeps) {
   const newsService = deps.newsService ?? new NewsService({ store });
   registerNewsRoutes(add, { newsService });
   const ragService = deps.ragService ?? new RagService({ store });
-  registerRagRoutes(add, { store, ragService, manualsDir: deps.manualsDir ?? './data/manuals' });
 
   // ================= DEMO =================
   add('POST', '/api/admin/demo/reset', ['admin'], ({ user }) => {
@@ -458,19 +457,22 @@ export function createApp(deps: AppDeps) {
     return { count: s?.counts() ?? null, generatedAt: s?.generatedAt ?? null, source: s?.source ?? null };
   });
 
-  /** Khách → địa điểm: xếp hạng theo ETA, đúng dịch vụ, đang mở, đánh giá, độ tin cậy. */
-  add('GET', '/api/places/nearby', ANY, async ({ query }) => {
+  /** Dùng chung cho /api/places/nearby và /api/fuel-stations/nearby */
+  async function findNearbyPlaces(
+    query: URLSearchParams,
+    defaults?: { category?: PlaceCategory; radiusM?: number }
+  ) {
     const ps = placeStore();
     const lat = num(query.get('lat'), 'lat', { min: -90, max: 90, required: true })!;
     const lng = num(query.get('lng'), 'lng', { min: -180, max: 180, required: true })!;
-    const cat = query.get('category') as PlaceCategory | null;
+    const cat = (query.get('category') as PlaceCategory | null) ?? defaults?.category ?? null;
     const issue = query.get('issue') as Issue | null;
     const minTrust = query.get('minTrust') as Trust | null;
     const q = {
       origin: [lng, lat] as [number, number],
       category: cat && CATS.has(cat) ? cat : undefined,
       issue: issue && ISSUE_SET.has(issue) ? issue : undefined,
-      radiusM: num(query.get('radiusM'), 'radiusM', { min: 200, max: 30_000 }) ?? 8000,
+      radiusM: num(query.get('radiusM'), 'radiusM', { min: 200, max: 30_000 }) ?? defaults?.radiusM ?? 8000,
       limit: num(query.get('limit'), 'limit', { min: 1, max: 50 }) ?? 20,
       openNow: query.get('openNow') === '1',
       minTrust: minTrust && TRUSTS.has(minTrust) ? minTrust : undefined,
@@ -494,6 +496,43 @@ export function createApp(deps: AppDeps) {
       origin: q.origin, mode: res.mode, searchedRadiusM: res.searchedRadiusM, nearestM: res.nearestM,
       count: res.items.length, items: res.items.map(rankedDto),
     };
+  }
+
+  /** Khách → địa điểm: xếp hạng theo ETA, đúng dịch vụ, đang mở, đánh giá, độ tin cậy. */
+  add('GET', '/api/places/nearby', ANY, ({ query }) => findNearbyPlaces(query));
+
+  /** Khách → trạm xăng trong bán kính 10 km quanh vị trí hiện tại. */
+  add('GET', '/api/fuel-stations/nearby', ANY, ({ query }) =>
+    findNearbyPlaces(query, { category: 'fuel', radiusM: 10_000 })
+  );
+
+  /** Trợ lý Q-Bin: RAG + tra cứu trạm xăng / trạm sạc / gara trong DB theo vị trí GPS hiện tại. */
+  registerRagRoutes(add, {
+    store,
+    ragService,
+    manualsDir: deps.manualsDir ?? './data/manuals',
+    findNearby: async ({ lat, lng, category, radiusM, limit }) => {
+      if (!deps.places || deps.places.size === 0) {
+        return { mode: 'none', searchedRadiusM: radiusM, items: [], dtos: [] };
+      }
+      const q = { origin: [lng, lat] as [number, number], category, radiusM, limit, now: store.now() };
+      let res = searchPlaces(deps.places.index, q);
+      if (goong.enabled && res.items.length) {
+        try {
+          const secs = await goong.durationsFrom(q.origin, res.items.map(r => r.place.pos));
+          const etaOverride = new Map<string, number>();
+          res.items.forEach((r, i) => { const v = secs[i]; if (v != null) etaOverride.set(r.place.id, Math.max(1, Math.round(v / 60))); });
+          const candidates = res.mode === 'far' ? res.items.map(r => ({ item: r.place, distM: r.distanceM })) : undefined;
+          res = { ...res, items: rankPlaces(deps.places.index, { ...q, etaOverride, candidates }) };
+        } catch { /* giữ ETA ước tính */ }
+      }
+      return {
+        mode: res.mode,
+        searchedRadiusM: res.searchedRadiusM,
+        items: res.items,
+        dtos: res.items.map(rankedDto),
+      };
+    },
   });
 
   add('GET', '/api/places/:id', ANY, ({ params }) => {

@@ -138,7 +138,7 @@ test('chính sách: không còn chỗ trống [..] / OTP / mục cài đặt kh�
 });
 
 test('Q-Bin: trả lời theo từ khóa (có / không dấu), không bịa gara / xe / số liệu', async () => {
-  const { qbinGreeting, qbinReply } = await import('../src/features/qbin/qbinReplies.ts');
+  const { qbinGreeting, qbinReply, detectLocalPlaceIntent } = await import('../src/features/qbin/qbinReplies.ts');
   assert.match(qbinGreeting('Nguyễn Văn Anh', { name: 'Vios', plate: '30A-1' }), /Xin chào Anh!.*Vios \(30A-1\)/);
   assert.doesNotMatch(qbinGreeting(null, null), /Camry|30H/);
   assert.match(qbinReply('Xe đề không nổ'), /ắc quy/);
@@ -148,4 +148,9 @@ test('Q-Bin: trả lời theo từ khóa (có / không dấu), không bịa gara
   assert.match(qbinReply('kim nhiệt cao, bốc khói'), /két nước/);
   assert.match(qbinReply('abc xyz'), /1900 6868/);
   for (const q of ['gara gần nhất', 'lịch bảo dưỡng', 'xe kêu lạ']) assert.doesNotMatch(qbinReply(q), /Phương Đông|Camry|0,6 km|4\.8/);
+
+  assert.equal(detectLocalPlaceIntent('Tìm cây xăng gần đây'), 'fuel');
+  assert.equal(detectLocalPlaceIntent('het pin tim tram sac xe dien'), 'charging');
+  assert.equal(detectLocalPlaceIntent('tim gara gan day'), 'garage');
+  assert.equal(detectLocalPlaceIntent('Đề không nổ'), null);
 });

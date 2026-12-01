@@ -1,3 +1,5 @@
+import type { NavigatorScreenParams } from '@react-navigation/native';
+
 export type DeviceType = 'phone' | 'car';
 export type ThemeMode = 'light' | 'dark';
 export type IssueId = 'tire' | 'battery' | 'tow' | 'unknown';
@@ -84,11 +86,33 @@ export interface SubscriptionPlan {
   features: string[];
 }
 
+export interface ChatPlaceSuggestion {
+  id: string;
+  name: string;
+  category: 'garage' | 'fuel' | 'charging' | 'parking';
+  address: string;
+  pos: [number, number];
+  distanceM: number;
+  etaMin: number;
+  open?: { state: 'open' | 'closing-soon' | 'closed' | 'unknown'; text?: string };
+  rating?: number | null;
+  reviewsCount?: number;
+}
+
+export interface ChatPlaceIntent {
+  category: 'garage' | 'fuel' | 'charging' | 'parking';
+  radiusM: number;
+  mode?: 'nearby' | 'far' | 'none';
+  needsLocation?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   sender: 'ai' | 'user';
   text: string;
   time: string;
+  places?: ChatPlaceSuggestion[];
+  placeIntent?: ChatPlaceIntent;
 }
 
 /**
@@ -106,7 +130,7 @@ export interface SupportLocation {
 export type RootStackParamList = {
   DeviceSelection: undefined;
   Login: { deviceType: DeviceType };
-  MainTabs: undefined;
+  MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   GarageList: { issueId: IssueId; initialTab?: GarageType; support?: SupportLocation };
   RescueRequest: { issueId: IssueId; sos?: boolean; placeId?: string; placeName?: string; support?: SupportLocation; placePartner?: boolean; placePhone?: string | null };
   /** Chi tiết gara / trạm (dữ liệu thật + ảnh). distanceM/etaMin: từ danh sách xếp hạng. */
@@ -179,6 +203,6 @@ export type MainTabParamList = {
   HomeTab: undefined;
   ReFixTab: undefined;
   ReSosTab: undefined;
-  ReMapsTab: undefined;
+  ReMapsTab: { category?: 'garage' | 'fuel' | 'charging' | 'parking'; radiusM?: number; selectPlaceId?: string } | undefined;
   SettingsTab: undefined;
 };

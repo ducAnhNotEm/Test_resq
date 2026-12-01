@@ -6,7 +6,7 @@
 //  - giá cũ hơn GAS_MAX_AGE_DAYS (giá xăng VN điều chỉnh theo kỳ 7 ngày) → API cho app KHÔNG trả khối giá xăng.
 import { randomUUID } from 'node:crypto';
 import type { Role } from './protocol.ts';
-import type { Store } from './db.ts';
+import { planState, type Store } from './db.ts';
 import type { AddRoute } from './storeApi.ts';
 import { bad, str } from './validate.ts';
 
@@ -123,6 +123,31 @@ export function registerHomeRoutes(add: AddRoute, d: { store: Store }): void {
 
   add('GET', '/api/home/content', ANY, () => publicHomeContent(readHomeContent(store), store.now()));
 
+  /** Tóm tắt Trang chủ cho thẻ Hero thông tin xe: tên chủ xe, gói dịch vụ, xe mặc định. */
+  add('GET', '/api/home/overview', ANY, ({ user }) => {
+    store.backfillVehicles(user.id);
+    const u = store.userById(user.id);
+    const now = store.now();
+    const plan = planState(
+      u ?? { plan: 'free', plan_expires_at: null },
+      now,
+    );
+    const exp = u?.plan_expires_at ?? null;
+    const planActive = plan.plan !== 'free' && (exp == null || exp > now);
+    const v = store.db
+      .prepare('SELECT id, name, plate, vin, color, is_default FROM vehicles WHERE user_id = ? ORDER BY is_default DESC, created_at ASC, rowid ASC LIMIT 1')
+      .get(user.id) as { id: string; name: string; plate: string; vin: string | null; color: string | null; is_default: number } | undefined;
+    return {
+      ownerName: u?.name ?? user.name,
+      ...plan,
+      planActive,
+      planExpiresAt: exp,
+      defaultVehicle: v
+        ? { id: v.id, name: v.name, plate: v.plate, vin: v.vin, color: v.color, isDefault: !!v.is_default }
+        : null,
+    };
+  });
+
   add('GET', '/api/fuel-prices', ANY, () => ({
     updatedAt: new Date(store.now()).toLocaleDateString('vi-VN'),
     period: 'Kỳ điều hành giá mới nhất',
@@ -131,6 +156,7 @@ export function registerHomeRoutes(add: AddRoute, d: { store: Store }): void {
     prices: [
       { name: 'Xăng RON 95-V', zone1Price: 24350, zone2Price: 24830 },
       { name: 'Xăng RON 95-III', zone1Price: 23850, zone2Price: 24320 },
+      { name: 'Xăng E10 RON 95-III', zone1Price: 23350, zone2Price: 23810 },
       { name: 'Xăng E5 RON 92-II', zone1Price: 22880, zone2Price: 23330 },
       { name: 'Dầu DO 0,001S-V', zone1Price: 21250, zone2Price: 21670 },
       { name: 'Dầu DO 0,05S-II', zone1Price: 20650, zone2Price: 21060 },

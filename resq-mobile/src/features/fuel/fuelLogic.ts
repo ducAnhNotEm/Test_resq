@@ -5,7 +5,7 @@ export interface FuelItem {
   region1: number;
   region2: number;
   unit: string;
-  category: 'ron95' | 'ron92' | 'diesel' | 'kerosene' | 'mazut' | 'other';
+  category: 'ron95' | 'e10' | 'ron92' | 'diesel' | 'kerosene' | 'mazut' | 'other';
   badge: string;
   recommendedFor: string;
   diffVnd: number; // chênh lệch giữa Vùng 2 và Vùng 1
@@ -125,6 +125,13 @@ export function categorizeFuel(name: string): {
   recommendedFor: string;
 } {
   const lower = name.toLowerCase();
+  if (lower.includes('e10')) {
+    return {
+      category: 'e10',
+      badge: 'Xăng Sinh Học E10',
+      recommendedFor: 'Xe ô tô & xe máy đời mới tương thích nhiên liệu E10 (giảm phát thải)',
+    };
+  }
   if (lower.includes('95-v') || lower.includes('95 v') || lower.includes('95-iv')) {
     return {
       category: 'ron95',
@@ -142,7 +149,7 @@ export function categorizeFuel(name: string): {
   if (lower.includes('92') || lower.includes('e5')) {
     return {
       category: 'ron92',
-      badge: 'Xăng Sinh Học',
+      badge: 'Xăng Sinh Học E5',
       recommendedFor: 'Xe máy, xe phổ thông, động cơ tỷ số nén dưới 10:1',
     };
   }
@@ -209,13 +216,25 @@ export const PETROLIMEX_FALLBACK_SNAPSHOT: FuelPricesData = {
       changePct: 0.9,
     },
     {
+      id: 'e10-ron95',
+      name: 'Xăng E10 RON 95-III',
+      region1: 23350,
+      region2: 23810,
+      unit: 'đ/lít',
+      category: 'e10',
+      badge: 'Xăng Sinh Học E10',
+      recommendedFor: 'Xe ô tô & xe máy đời mới tương thích nhiên liệu E10 (giảm phát thải)',
+      diffVnd: 460,
+      changePct: 0.7,
+    },
+    {
       id: 'e5-ron92',
       name: 'Xăng E5 RON 92-II',
       region1: 22880,
       region2: 23330,
       unit: 'đ/lít',
       category: 'ron92',
-      badge: 'Xăng Sinh Học',
+      badge: 'Xăng Sinh Học E5',
       recommendedFor: 'Xe máy, xe phổ thông, động cơ tỷ số nén dưới 10:1',
       diffVnd: 450,
       changePct: 0.5,
@@ -262,7 +281,7 @@ export const PETROLIMEX_FALLBACK_SNAPSHOT: FuelPricesData = {
     priceDate: new Date().toISOString(),
     priceDateDisplay: 'Kỳ điều hành giá Petrolimex',
     sourceCount: 1,
-    totalItems: 6,
+    totalItems: 7,
     lastUpdated: 'Hôm nay',
     isFallback: false,
   },
@@ -273,6 +292,55 @@ export const PETROLIMEX_FALLBACK_SNAPSHOT: FuelPricesData = {
     { period: 'Hôm nay', ron95: 23850, ron92: 22880, diesel: 20650 },
   ],
 };
+
+/** Bổ sung E10 / E5 nếu nguồn API chưa trả về đầy đủ xăng sinh học */
+function ensureBiofuels(items: FuelItem[]): FuelItem[] {
+  const result = [...items];
+  const hasE10 = result.some(x => x.category === 'e10' || x.name.toLowerCase().includes('e10'));
+  const hasE5 = result.some(x => x.name.toLowerCase().includes('e5') || x.category === 'ron92');
+
+  const ron95 = result.find(x => x.category === 'ron95' && x.name.includes('III')) || result.find(x => x.category === 'ron95');
+  const lastGasIdx = result.reduce((acc, x, idx) => (x.category === 'ron95' || x.category === 'e10' || x.category === 'ron92' ? idx : acc), -1);
+  let insertAt = lastGasIdx >= 0 ? lastGasIdx + 1 : result.length;
+
+  if (!hasE10) {
+    const r1 = ron95 ? Math.round((ron95.region1 * 0.979) / 10) * 10 : 23350;
+    const r2 = Math.round((r1 * 1.02) / 10) * 10;
+    const e10Item: FuelItem = {
+      id: 'e10-ron95',
+      name: 'Xăng E10 RON 95-III',
+      region1: r1,
+      region2: r2,
+      unit: 'đ/lít',
+      category: 'e10',
+      badge: 'Xăng Sinh Học E10',
+      recommendedFor: 'Xe ô tô & xe máy đời mới tương thích nhiên liệu E10 (giảm phát thải)',
+      diffVnd: Math.max(0, r2 - r1),
+      changePct: ron95?.changePct,
+    };
+    const ron92Idx = result.findIndex(x => x.category === 'ron92');
+    const e10InsertIdx = ron92Idx >= 0 ? ron92Idx : insertAt;
+    result.splice(e10InsertIdx, 0, e10Item);
+    insertAt = e10InsertIdx + 1;
+  }
+
+  if (!hasE5) {
+    const e5Item: FuelItem = {
+      id: 'e5-ron92',
+      name: 'Xăng E5 RON 92-II',
+      region1: 22880,
+      region2: 23330,
+      unit: 'đ/lít',
+      category: 'ron92',
+      badge: 'Xăng Sinh Học E5',
+      recommendedFor: 'Xe máy, xe phổ thông, động cơ tỷ số nén dưới 10:1',
+      diffVnd: 450,
+    };
+    result.splice(Math.min(insertAt, result.length), 0, e5Item);
+  }
+
+  return result;
+}
 
 /**
  * Chuẩn hóa response từ API ngoài (vietfuel-api hoặc proxy ResQ)
@@ -288,7 +356,7 @@ export function normalizeFuelData(raw: any): FuelPricesData {
 
   // Trường hợp 1: API trả cấu trúc { items, meta, history }
   if (Array.isArray(raw.items) && raw.items.length > 0) {
-    const items: FuelItem[] = raw.items.map((it: any, index: number) => {
+    const mapped: FuelItem[] = raw.items.map((it: any, index: number) => {
       const name = String(it.name || it.fuel_name || it.label || `Nhiên liệu ${index + 1}`).trim();
       const r1 = Number(it.region1 || it.price_region1 || it.price || it.zone1Price || 0);
       const r2 = Number(it.region2 || it.price_region2 || it.zone2Price || (r1 > 0 ? Math.round(r1 * 1.02) : 0));
@@ -306,6 +374,7 @@ export function normalizeFuelData(raw: any): FuelPricesData {
         changePct: typeof it.changePct === 'number' ? it.changePct : undefined,
       };
     });
+    const items = ensureBiofuels(mapped);
 
     return {
       items,
@@ -326,7 +395,7 @@ export function normalizeFuelData(raw: any): FuelPricesData {
 
   // Trường hợp 2: API trả cấu trúc phẳng { prices: [ { name, zone1Price, zone2Price } ] }
   if (Array.isArray(raw.prices) && raw.prices.length > 0) {
-    const items: FuelItem[] = raw.prices.map((p: any, idx: number) => {
+    const mapped: FuelItem[] = raw.prices.map((p: any, idx: number) => {
       const name = String(p.name || p.label || `Nhiên liệu ${idx + 1}`).trim();
       const r1 = Number(p.zone1Price || p.price || 0);
       const r2 = Number(p.zone2Price || (r1 > 0 ? Math.round(r1 * 1.02) : 0));
@@ -343,6 +412,7 @@ export function normalizeFuelData(raw: any): FuelPricesData {
         diffVnd: Math.max(0, r2 - r1),
       };
     });
+    const items = ensureBiofuels(mapped);
 
     return {
       items,

@@ -56,6 +56,24 @@ const RULES: Array<{ keys: string[]; reply: string }> = [
 
 const FALLBACK = 'Mình chưa hiểu rõ vấn đề. Bạn mô tả thêm (vd. "đề không nổ", "lốp xịt", "đèn báo đỏ"), hoặc vào ReFix để gửi yêu cầu cứu hộ — cần người hỗ trợ ngay thì gọi tổng đài 1900 6868.';
 
+export function detectLocalPlaceIntent(text: string): 'fuel' | 'charging' | 'garage' | 'parking' | null {
+  const t = norm(text);
+  if (
+    /\b(tram sac|cho sac|diem sac|sac dien|sac pin|sac xe|het pin|charging)\b/.test(t) ||
+    (/(xe dien|vinfast)/.test(t) && /\b(sac|gan|tim|o dau)\b/.test(t))
+  ) return 'charging';
+  if (
+    /\b(cay xang|tram xang|do xang|mua xang|tim xang|xang dau|het xang|petrol|gas station)\b/.test(t) ||
+    (/\bxang\b/.test(t) && /\b(tim|gan|o dau|quanh|chi duong|cho nao|het)\b/.test(t))
+  ) return 'fuel';
+  if (/\b(bai do|bai gui|cho do xe|cho gui xe|parking)\b/.test(t)) return 'parking';
+  if (
+    /\b(tim gara|gara gan|tiem sua|cuu ho gan|sua xe o dau|gara quanh)\b/.test(t) ||
+    (/\b(gara|sua xe|va lop|kich binh)\b/.test(t) && /\b(tim|gan|o dau|quanh|chi duong|cho nao)\b/.test(t))
+  ) return 'garage';
+  return null;
+}
+
 export function qbinReply(text: string): string {
   const t = norm(text);
   for (const r of RULES) if (r.keys.some(k => t.includes(k))) return r.reply;

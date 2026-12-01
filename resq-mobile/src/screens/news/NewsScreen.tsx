@@ -24,18 +24,8 @@ import { newsService } from '../../services/newsService';
 
 const PAGE_LIMIT = 12;
 
-const CATEGORIES: Array<{ id: 'all' | 'automotive' | 'popular' | 'entertainment'; label: string }> = [
-  { id: 'all', label: 'Tất cả' },
-  { id: 'automotive', label: 'Ô tô' },
-  { id: 'popular', label: 'Xem nhiều' },
-  { id: 'entertainment', label: 'Giải trí' },
-];
-
 const HEADER_TITLES: Record<string, string> = {
-  all: 'Tin tức tổng hợp',
   automotive: 'Tin tức ô tô',
-  popular: 'Tin xem nhiều',
-  entertainment: 'Giải trí',
 };
 
 const NewsRowCard: React.FC<{
@@ -111,8 +101,8 @@ export const NewsScreen: React.FC = () => {
   const { colors } = useAppTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'News'>>();
-  const initialCategory = route.params?.category ?? 'all';
-  const [category, setCategory] = useState<string>(initialCategory);
+  const initialCategory = route.params?.category ?? 'automotive';
+  const [category] = useState<string>(initialCategory);
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -180,36 +170,6 @@ export const NewsScreen: React.FC = () => {
   return (
     <View style={[styles.root, { backgroundColor: colors.bgSurface }]}>
       <ScreenHeader title={headerTitle} brandLogo={false} onBack={() => navigation.goBack()} />
-
-      {/* Bộ lọc danh mục */}
-      <View style={styles.filterBar}>
-        {CATEGORIES.map(c => {
-          const active = c.id === category;
-          return (
-            <Pressable
-              key={c.id}
-              onPress={() => setCategory(c.id)}
-              accessibilityRole="button"
-              style={[
-                styles.filterChip,
-                {
-                  backgroundColor: active ? colors.blue : colors.bgCard,
-                  borderColor: active ? colors.blue : colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterText,
-                  { color: active ? '#FFFFFF' : colors.textPrimary },
-                ]}
-              >
-                {c.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
 
       {loading && articles.length === 0 ? (
         <View style={styles.skeletonList}>

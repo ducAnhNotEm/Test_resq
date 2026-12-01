@@ -2,20 +2,32 @@
 // server (gói do tổng đài đặt, giá xăng do tổng đài nhập, thông báo từ nhật ký đơn).
 import type { AppNotification, NotificationKind, User } from '../../services/api';
 
-export type PlanTone = 'premium' | 'free';
+export type PlanTone = 'free' | 'resos' | 'premium';
 export interface PlanLabel { tone: PlanTone; text: string }
 
 /**
- * Nhãn gói. Ưu tiên `premiumActive` / `planDaysLeft` do SERVER tính (đồng hồ điện thoại có thể sai);
- * server cũ chưa có 2 trường đó → tự tính từ plan + planExpiresAt với `now`.
+ * Nhãn gói. Ưu tiên kết quả do SERVER tính (đồng hồ điện thoại có thể sai);
+ * server cũ chưa có trường tính sẵn → tự tính từ plan + planExpiresAt với `now`.
  */
-export function planLabel(u: Pick<User, 'plan' | 'planExpiresAt' | 'premiumActive' | 'planDaysLeft'> | null | undefined, now: number): PlanLabel {
+export function planLabel(
+  u: (Pick<User, 'plan' | 'planExpiresAt' | 'premiumActive' | 'planDaysLeft'> & { planActive?: boolean }) | null | undefined,
+  now: number,
+): PlanLabel {
   if (!u) return { tone: 'free', text: 'Gói Free' };
   const exp = u.planExpiresAt ?? null;
-  const active = u.premiumActive ?? (u.plan === 'premium' && (exp == null || exp > now));
-  if (!active) return { tone: 'free', text: 'Gói Free' };
-  const days = u.planDaysLeft !== undefined ? u.planDaysLeft : exp == null ? null : Math.max(1, Math.ceil((exp - now) / 86_400_000));
-  return { tone: 'premium', text: days == null ? 'Premium' : `Premium · còn ${days} ngày` };
+  if (u.plan === 'premium') {
+    const active = u.premiumActive ?? (exp == null || exp > now);
+    if (!active) return { tone: 'free', text: 'Gói Free' };
+    const days = u.planDaysLeft !== undefined ? u.planDaysLeft : exp == null ? null : Math.max(1, Math.ceil((exp - now) / 86_400_000));
+    return { tone: 'premium', text: days == null ? 'Premium' : `Premium · còn ${days} ngày` };
+  }
+  if (u.plan === 'resos') {
+    const active = u.planActive ?? (exp == null || exp > now);
+    if (!active) return { tone: 'free', text: 'Gói Free' };
+    const days = u.planDaysLeft !== undefined ? u.planDaysLeft : exp == null ? null : Math.max(1, Math.ceil((exp - now) / 86_400_000));
+    return { tone: 'resos', text: days == null ? 'ReSOS' : `ReSOS · còn ${days} ngày` };
+  }
+  return { tone: 'free', text: 'Gói Free' };
 }
 
 /** Lời chào theo giờ trong ngày (giờ của máy — chỉ là lời chào, không phải số liệu). */

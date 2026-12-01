@@ -33,9 +33,16 @@ const VN_OFFSET = 7 * 3600_000;
 const dateToVnEnd = (v) => { if (!v) return null; const [y, m, d] = v.split('-').map(Number); return Date.UTC(y, m - 1, d, 23, 59, 59, 999) - VN_OFFSET; };
 const vnDate = (t) => t == null ? '' : new Date(t + VN_OFFSET).toISOString().slice(0, 10);
 const fmtVnDate = (t) => { const s = vnDate(t); return s ? s.split('-').reverse().join('/') : ''; };
-const planChip = (u) => u.premiumActive
-  ? `<span class="chip plan-premium">Premium${u.planExpiresAt ? ` · đến ${fmtVnDate(u.planExpiresAt)}` : ''}</span>`
-  : u.plan === 'premium' ? `<span class="chip off">Premium hết hạn ${fmtVnDate(u.planExpiresAt)}</span>` : '<span class="chip off">Free</span>';
+const planChip = (u) => {
+  if (u.premiumActive) return `<span class="chip plan-premium">Premium${u.planExpiresAt ? ` · đến ${fmtVnDate(u.planExpiresAt)}` : ''}</span>`;
+  if (u.plan === 'resos') {
+    const expired = u.planExpiresAt != null && u.planExpiresAt <= Date.now();
+    return expired
+      ? `<span class="chip off">ReSOS hết hạn ${fmtVnDate(u.planExpiresAt)}</span>`
+      : `<span class="chip plan-premium">ReSOS${u.planExpiresAt ? ` · đến ${fmtVnDate(u.planExpiresAt)}` : ''}</span>`;
+  }
+  return u.plan === 'premium' ? `<span class="chip off">Premium hết hạn ${fmtVnDate(u.planExpiresAt)}</span>` : '<span class="chip off">Free</span>';
+};
 
 const statusChip = (s) => `<span class="chip ${esc(s)}">${esc(STATUS[s] ?? s)}</span>`;
 const sosChip = (o) => o.priority === 'sos' ? `<span class="chip sos">SOS${o.injured ? ' · bị thương' : ''}</span>` : '';
@@ -1036,7 +1043,7 @@ function userModal(u, done) {
       <label>Biển số xe<input name="vehiclePlate" maxlength="20" value="${esc(u?.vehiclePlate)}"></label></div>
     <div class="row2"><label>Tài khoản đăng nhập (không bắt buộc)<input name="username" maxlength="24" placeholder="vd: minh.nguyen" autocapitalize="none" spellcheck="false" value="${esc(u?.username)}"></label>
       <label>Tên gara / đơn vị<input name="unit" maxlength="120" value="${esc(u?.unit)}"></label></div>
-    <div class="row2"><label>Gói<select name="plan"><option value="free" ${u?.plan !== 'premium' ? 'selected' : ''}>Free</option><option value="premium" ${u?.plan === 'premium' ? 'selected' : ''}>Premium</option></select></label>
+    <div class="row2"><label>Gói<select name="plan"><option value="free" ${u?.plan !== 'premium' && u?.plan !== 'resos' ? 'selected' : ''}>Free</option><option value="resos" ${u?.plan === 'resos' ? 'selected' : ''}>ReSOS</option><option value="premium" ${u?.plan === 'premium' ? 'selected' : ''}>Premium</option></select></label>
       <label>Hết hạn (để trống = không hết hạn)<input name="planExpiresAt" type="date" value="${esc(vnDate(u?.planExpiresAt))}"></label></div>
     <p class="muted small">Gói do tổng đài đặt tay — ứng dụng chưa có thanh toán. Hạn tính tới hết ngày (giờ Việt Nam).</p>
     <label>${u ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu (tối thiểu 8 ký tự)'}<input name="password" type="password" minlength="8" ${u ? '' : 'required'} autocomplete="new-password"></label>
@@ -1049,7 +1056,7 @@ function userModal(u, done) {
     const body = Object.fromEntries(new FormData(e.target));
     if (!body.password) delete body.password;
     body.username = body.username.trim();
-    body.planExpiresAt = body.plan === 'premium' ? dateToVnEnd(body.planExpiresAt) : null;
+    body.planExpiresAt = body.plan === 'free' ? null : dateToVnEnd(body.planExpiresAt);
     try {
       if (u) await api('PATCH', `/api/admin/users/${u.id}`, body); else await api('POST', '/api/admin/users', body);
       dlg.close(); toast(u ? 'Đã lưu' : 'Đã tạo người dùng'); done();

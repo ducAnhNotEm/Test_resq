@@ -19,6 +19,9 @@ test('planLabel: ưu tiên kết quả server; hết hạn / free → Gói Free;
   // server cũ (chưa có premiumActive): tự tính
   assert.equal(planLabel({ plan: 'premium', planExpiresAt: NOW - 1 }, NOW).tone, 'free');
   assert.equal(planLabel({ plan: 'premium', planExpiresAt: NOW + 1.5 * DAY }, NOW).text, 'Premium · còn 2 ngày');
+  assert.deepEqual(planLabel({ plan: 'resos', planExpiresAt: NOW + 5 * DAY, planActive: true, planDaysLeft: 5 }, NOW), { tone: 'resos', text: 'ReSOS · còn 5 ngày' });
+  assert.deepEqual(planLabel({ plan: 'resos', planExpiresAt: null }, NOW), { tone: 'resos', text: 'ReSOS' });
+  assert.equal(planLabel({ plan: 'resos', planExpiresAt: NOW - 1 }, NOW).tone, 'free');
   assert.equal(planLabel({}, NOW).tone, 'free', 'thiếu dữ liệu → Free');
 });
 
