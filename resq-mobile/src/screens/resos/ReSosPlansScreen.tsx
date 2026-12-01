@@ -14,15 +14,12 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { useAppTheme } from '../../context/ThemeContext';
 import { formatVND, SUBSCRIPTION_PLANS } from '../../data/mockData';
 import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../../theme/tokens';
-import { BillingCycle, PlanId, RootStackParamList } from '../../types';
+import { PlanId, RootStackParamList } from '../../types';
 
 export const ReSosPlansScreen: React.FC = () => {
   const { colors, openSosModal } = useAppTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [selectedPlan, setSelectedPlan] = useState<PlanId>('premium');
-
-  const isYearly = billingCycle === 'yearly';
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bgSurface }]}>
@@ -32,42 +29,11 @@ export const ReSosPlansScreen: React.FC = () => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Công tắc Tháng - Năm */}
-        <View
-          style={[
-            styles.cycleSwitch,
-            { backgroundColor: colors.bgSubtle, borderColor: colors.borderSubtle },
-          ]}
-        >
-          <Pressable
-            onPress={() => setBillingCycle('monthly')}
-            style={[
-              styles.cycleBtn,
-              !isYearly && { backgroundColor: colors.blue },
-            ]}
-          >
-            <Text style={[styles.cycleText, { color: !isYearly ? '#FFFFFF' : colors.textPrimary }]}>
-              Theo tháng
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setBillingCycle('yearly')}
-            style={[
-              styles.cycleBtn,
-              isYearly && { backgroundColor: colors.blue },
-            ]}
-          >
-            <Text style={[styles.cycleText, { color: isYearly ? '#FFFFFF' : colors.textPrimary }]}>
-              Theo năm · Tiết kiệm
-            </Text>
-          </Pressable>
-        </View>
-
         {/* 3 gói cước: Premium / ReSOS / Free */}
         {SUBSCRIPTION_PLANS.map((plan) => {
           const active = selectedPlan === plan.id;
-          const price = isYearly ? plan.yearlyPrice : plan.monthlyPrice;
-          const unit = price === 0 ? 'Miễn phí' : isYearly ? '/năm' : '/tháng';
+          const price = plan.monthlyPrice;
+          const unit = price === 0 ? 'Miễn phí' : '/tháng';
 
           return (
             <Pressable
@@ -181,21 +147,6 @@ export const ReSosPlansScreen: React.FC = () => {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scrollContent: { padding: 18, paddingBottom: 32, gap: 14 },
-  cycleSwitch: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: METRICS.radiusBtn,
-    borderWidth: 1,
-    gap: 4,
-  },
-  cycleBtn: {
-    flex: 1,
-    minHeight: METRICS.touchMin,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cycleText: { fontFamily: FONTS.bold, fontSize: TYPOGRAPHY.xs },
   planCard: {
     borderRadius: METRICS.radiusCard,
     padding: 18,

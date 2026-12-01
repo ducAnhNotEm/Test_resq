@@ -74,8 +74,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     id: 'premium',
     name: 'ReSOS + ReMaps Premium',
     subtitle: 'Trọn gói an toàn & dẫn đường thông minh',
-    monthlyPrice: 19000,
-    yearlyPrice: 199000,
+    monthlyPrice: 49000,
     recommended: true,
     features: [
       'Tự động phát hiện va chạm ACU/OBD-II & gọi 115, CSGT',
@@ -87,8 +86,7 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     id: 'resos',
     name: 'Gói an toàn ReSOS',
     subtitle: 'Bảo vệ khẩn cấp 24/7',
-    monthlyPrice: 9000,
-    yearlyPrice: 99000,
+    monthlyPrice: 39000,
     features: [
       'Nút nhấn giữ SOS 3 giây & phát hiện va chạm tự động',
       'Tổng đài ResQ 1900-6868 điều phối cứu hộ toàn quốc',
@@ -99,7 +97,6 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     name: 'Gói Free (Trải nghiệm)',
     subtitle: 'Tìm gara ReFix & bản đồ cơ bản',
     monthlyPrice: 0,
-    yearlyPrice: 0,
     features: [
       'Tra cứu danh bạ gara đối tác & gửi yêu cầu cứu hộ',
       'Bản đồ định vị ReMaps cơ bản',

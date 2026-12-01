@@ -3,7 +3,6 @@ export type ThemeMode = 'light' | 'dark';
 export type IssueId = 'tire' | 'battery' | 'tow' | 'unknown';
 export type GarageType = 'repair' | 'tow';
 export type GarageSort = 'nearest' | 'price' | 'rating';
-export type BillingCycle = 'monthly' | 'yearly';
 export type PlanId = 'free' | 'resos' | 'premium';
 export type PlaceCategory = 'Gara' | 'Trạm xăng' | 'Trạm sạc' | 'Bãi đỗ';
 
@@ -81,7 +80,6 @@ export interface SubscriptionPlan {
   name: string;
   subtitle: string;
   monthlyPrice: number;
-  yearlyPrice: number;
   recommended?: boolean;
   features: string[];
 }
