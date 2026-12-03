@@ -75,6 +75,15 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [active, setActive] = useState(AppState.currentState === 'active');
   const [granted, setGranted] = useState(false);
   const geoRef = useRef<{ at: [number, number]; t: number } | null>(null);
+  const inflightRef = useRef(false);
+  const mountedRef = useRef(true);
+  const placeRef = useRef<CurrentPlace | null>(null);
+  placeRef.current = place;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const push = useCallback((l: Location.LocationObject) => setFix(toFix(l)), []);
 
@@ -93,7 +102,10 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setStatus(s => (s === 'ready' ? s : 'checking'));
       const last = await Location.getLastKnownPositionAsync({ maxAge: 60_000 }).catch(() => null);
       if (last) { push(last); setStatus('ready'); }
-      const cur = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null);
+      const cur = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
+        new Promise<null>(r => setTimeout(() => r(null), 10_000)),
+      ]);
       if (cur) { push(cur); setStatus('ready'); }
       else if (!last) setStatus('error');
     } catch {
@@ -125,17 +137,50 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => { cancelled = true; sub?.remove(); };
   }, [granted, active, mode, push]);
 
-  // địa chỉ: chỉ tra lại khi đi > 100 m hoặc quá 5 phút (server còn cache 24 h theo lưới ~11 m)
+  // địa chỉ: chỉ tra lại khi đi > 100 m hoặc quá 5 phút (không hủy request đang chạy khi GPS cập nhật gần)
   useEffect(() => {
     if (!fix || authStatus !== 'signedIn') return;
     const g = geoRef.current;
-    if (g && distM(g.at, fix.pos) < GEOCODE_MOVE_M && Date.now() - g.t < GEOCODE_MAX_AGE_MS) return;
-    geoRef.current = { at: fix.pos, t: Date.now() };
-    let cancelled = false;
-    geoApi.reverse(fix.pos[1], fix.pos[0])
-      .then(r => { if (!cancelled && r.address) setPlace({ shortLabel: shortLabelOf(r, fix.pos), address: r.address, at: fix.pos }); })
-      .catch(() => { /* giữ geoRef để không gọi lại dồn dập khi mất mạng */ });
-    return () => { cancelled = true; };
+    const withinRange = g && distM(g.at, fix.pos) < GEOCODE_MOVE_M && Date.now() - g.t < GEOCODE_MAX_AGE_MS;
+    if (withinRange || inflightRef.current) return;
+
+    const targetPos = fix.pos;
+    inflightRef.current = true;
+    let goongDone = false;
+
+    if (!placeRef.current) {
+      Location.reverseGeocodeAsync({ latitude: targetPos[1], longitude: targetPos[0] })
+        .then(items => {
+          if (!mountedRef.current || goongDone || !items?.length) return;
+          const a = items[0];
+          const parts = [a.name, a.street, a.district || a.subregion, a.city || a.region]
+            .filter((x): x is string => !!x && !/^\d+$/.test(x.trim()));
+          const uniq = Array.from(new Set(parts));
+          if (!uniq.length) return;
+          const address = uniq.join(', ');
+          setPlace(prev => prev ?? {
+            shortLabel: shortLabelOf({ address, name: a.name ?? null }, targetPos),
+            address,
+            at: targetPos,
+          });
+        })
+        .catch(() => {});
+    }
+
+    geoApi.reverse(targetPos[1], targetPos[0])
+      .then(r => {
+        goongDone = true;
+        if (!mountedRef.current || !r.address) return;
+        geoRef.current = { at: targetPos, t: Date.now() };
+        setPlace({ shortLabel: shortLabelOf(r, targetPos), address: r.address, at: targetPos });
+      })
+      .catch(() => {
+        // Cooldown ngắn 10 giây khi lỗi mạng thay vì chờ 5 phút
+        geoRef.current = { at: targetPos, t: Date.now() - GEOCODE_MAX_AGE_MS + 10_000 };
+      })
+      .finally(() => {
+        inflightRef.current = false;
+      });
   }, [fix, authStatus]);
 
   const request = useCallback(() => { void check(true); }, [check]);

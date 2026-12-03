@@ -18,7 +18,7 @@ export function verifyPassword(pw: string, stored: string): boolean {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export interface TokenPayload { sub: number; role: Role; exp: number }
+export interface TokenPayload { sub: number; role: Role; exp: number; deviceType?: 'car' }
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 
@@ -31,8 +31,11 @@ export class TokenSigner {
     this.ttlMs = ttlMs;
     this.now = now;
   }
-  sign(sub: number, role: Role): string {
-    const body = b64(JSON.stringify({ sub, role, exp: this.now() + this.ttlMs } satisfies TokenPayload));
+  sign(sub: number, role: Role, deviceType?: 'car'): string {
+    const payload: TokenPayload = deviceType
+      ? { sub, role, exp: this.now() + this.ttlMs, deviceType }
+      : { sub, role, exp: this.now() + this.ttlMs };
+    const body = b64(JSON.stringify(payload));
     return `${body}.${b64(createHmac('sha256', this.secret).update(body).digest())}`;
   }
   verify(token: string | undefined | null): TokenPayload | null {

@@ -8,6 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeviceSelectionScreen } from '../screens/auth/DeviceSelectionScreen';
 import { LoginScreen } from '../screens/auth/LoginScreen';
+import { CarQrLoginScreen } from '../screens/auth/CarQrLoginScreen';
 import { GarageRegisterScreen } from '../screens/auth/GarageRegisterScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { CustomerRegisterScreen } from '../screens/auth/CustomerRegisterScreen';
@@ -33,6 +34,9 @@ import { ReMapsNavigationScreen } from '../screens/remaps/ReMapsNavigationScreen
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { EmergencyContactsScreen } from '../screens/settings/EmergencyContactsScreen';
 import { QBinAssistantScreen } from '../screens/settings/QBinAssistantScreen';
+import { QrScannerScreen } from '../screens/settings/QrScannerScreen';
+import { CarNavigator } from '../car/CarNavigator';
+import { useOrientationLock } from '../car/useOrientationLock';
 import { PersonalInfoScreen } from '../screens/account/PersonalInfoScreen';
 import { VehicleManagementScreen } from '../screens/account/VehicleManagementScreen';
 import { SavedPlacesScreen } from '../screens/account/SavedPlacesScreen';
@@ -208,8 +212,9 @@ const MainTabsNavigator: React.FC = () => {
  * của khách (và ngược lại) — không chỉ ẩn nút. Đổi vai trò / đăng xuất = React Navigation tự reset stack.
  */
 export const AppNavigator: React.FC = () => {
-  const { status, user } = useAuth();
+  const { status, user, deviceType } = useAuth();
   const { colors } = useAppTheme();
+  useOrientationLock(deviceType);
 
   if (status === 'loading') {
     return (
@@ -224,6 +229,7 @@ export const AppNavigator: React.FC = () => {
       <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
         <Stack.Screen name="DeviceSelection" component={DeviceSelectionScreen} />
         <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="CarQrLogin" component={CarQrLoginScreen} />
         <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="CustomerRegister" component={CustomerRegisterScreen} />
         <Stack.Screen name="GarageRegister" component={GarageRegisterScreen} />
@@ -267,6 +273,10 @@ export const AppNavigator: React.FC = () => {
     );
   }
 
+  if (deviceType === 'car') {
+    return <CarNavigator />;
+  }
+
   return <CustomerNavigator />;
 };
 
@@ -289,6 +299,7 @@ const CustomerNavigator: React.FC = () => {
         <Stack.Screen name="ReMapsNavigation" component={ReMapsNavigationScreen} />
         <Stack.Screen name="EmergencyContacts" component={EmergencyContactsScreen} />
         <Stack.Screen name="QBinAssistant" component={QBinAssistantScreen} />
+        <Stack.Screen name="QrScanner" component={QrScannerScreen} />
         {/* tài khoản: CHỈ stack khách hàng */}
         <Stack.Screen name="PersonalInfo" component={PersonalInfoScreen} />
         <Stack.Screen name="VehicleManagement" component={VehicleManagementScreen} />

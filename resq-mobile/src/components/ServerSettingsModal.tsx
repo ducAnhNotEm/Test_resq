@@ -3,14 +3,13 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { FONTS, METRICS, TYPOGRAPHY } from '../theme/tokens';
 import { SHARED_SERVER_URL, normalizeServerUrl, probeServer } from '../config';
-import { serverHost, serverLine } from '../features/server/compat';
+import { serverHost } from '../features/server/compat';
 import { useAuth } from '../context/AuthContext';
 
 interface Props { visible: boolean; onClose: () => void }
 
 export const ServerSettingsModal: React.FC<Props> = ({ visible, onClose }) => {
-  const { serverUrl, serverSource, changeServer, serverInfo } = useAuth();
-  const line = serverLine(serverInfo);
+  const { serverUrl, serverSource, changeServer } = useAuth();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -35,19 +34,15 @@ export const ServerSettingsModal: React.FC<Props> = ({ visible, onClose }) => {
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.title}>Máy chủ ResQ</Text>
-          <Text style={styles.body}>
-            Đang dùng: <Text style={styles.bold}>{serverUrl || '(chưa có)'}</Text>
-            {serverSource === 'auto' ? ' · tự dò cùng Wi-Fi' : serverSource === 'env' ? ' · từ .env' : serverSource === 'saved' ? ' · đã lưu' : ''}
+          <Text style={styles.title}>Đổi máy chủ</Text>
+          <Text style={styles.body} numberOfLines={1}>
+            Hiện tại: <Text style={styles.bold}>{serverUrl ? serverHost(serverUrl) : 'Chưa kết nối'}</Text>
           </Text>
-          {serverUrl ? <Text style={[styles.body, line.temporary && { color: '#B45309', fontFamily: FONTS.bold }]}>{line.text}</Text> : null}
-          <Text style={styles.body}>Tài khoản, đăng ký, SOS lưu RIÊNG ở từng máy chủ: trang admin phải mở đúng máy chủ app đang dùng thì mới thấy dữ liệu. Đổi máy chủ sẽ đăng xuất.</Text>
           {SHARED_SERVER_URL && SHARED_SERVER_URL !== serverUrl ? (
             <Pressable disabled={busy} onPress={() => void save(SHARED_SERVER_URL)} style={[styles.btn, styles.primary, { alignSelf: 'stretch', alignItems: 'center' }]} accessibilityRole="button">
-              <Text style={styles.primaryText}>Dùng máy chủ chung: {serverHost(SHARED_SERVER_URL)}</Text>
+              <Text style={styles.primaryText}>Dùng máy chủ mặc định ({serverHost(SHARED_SERVER_URL)})</Text>
             </Pressable>
           ) : null}
-          <Text style={styles.body}>Ở xa (khác Wi-Fi): dán địa chỉ mà máy chạy `npm run online` in ra, hoặc quét mã QR bằng camera.</Text>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -61,15 +56,15 @@ export const ServerSettingsModal: React.FC<Props> = ({ visible, onClose }) => {
           {msg ? <Text style={[styles.msg, { color: msg.ok ? '#047857' : '#B91C1C' }]}>{msg.text}</Text> : null}
           <View style={styles.row}>
             {serverSource === 'saved' ? (
-              <Pressable onPress={reset} style={[styles.btn, styles.ghost]}><Text style={styles.ghostText}>Về mặc định</Text></Pressable>
+              <Pressable onPress={reset} style={[styles.btn, styles.ghost]}><Text style={styles.ghostText}>Mặc định</Text></Pressable>
             ) : null}
             <View style={{ flex: 1 }} />
             <Pressable onPress={onClose} style={[styles.btn, styles.ghost]}><Text style={styles.ghostText}>Đóng</Text></Pressable>
             <Pressable disabled={busy || !input.trim()} onPress={() => void save()} style={[styles.btn, styles.primary, (busy || !input.trim()) && { opacity: 0.5 }]}>
-              {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Kiểm tra & lưu</Text>}
+              {busy ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryText}>Kết nối</Text>}
             </Pressable>
           </View>
-          <Text style={styles.note}>Đổi máy chủ sẽ đăng xuất (tài khoản thuộc về từng máy chủ).</Text>
+          <Text style={styles.note}>Đổi máy chủ sẽ đăng xuất phiên hiện tại.</Text>
         </View>
       </View>
     </Modal>

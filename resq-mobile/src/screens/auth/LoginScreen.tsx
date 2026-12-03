@@ -16,6 +16,7 @@ import { AUTH_PALETTE, FONTS, METRICS, TYPOGRAPHY } from '../../theme/tokens';
 import { useAuth } from '../../context/AuthContext';
 import { CONFIG_HELP, probeServer } from '../../config';
 import { ServerSettingsModal } from '../../components/ServerSettingsModal';
+import { serverHost } from '../../features/server/compat';
 
 // Tài khoản mẫu do server tạo khi DB rỗng (RESQ_SEED_PASSWORD).
 // Tài khoản GARA dùng được 2 vai: 2 điện thoại đăng nhập CÙNG tài khoản — máy chọn "Khách hàng" gửi yêu cầu,
@@ -35,7 +36,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
 export const LoginScreen: React.FC<Props> = ({ navigation, route }) => {
   const deviceType = route.params?.deviceType ?? 'phone';
-  const { login, serverUrl, serverSource } = useAuth();
+  const { login, serverUrl } = useAuth();
   const [serverModal, setServerModal] = useState(false);
   // Render gói free ngủ sau ~15 phút: gọi trước để đánh thức (mất 30-60 s) trong lúc người dùng nhập mật khẩu
   const [wake, setWake] = useState<'idle' | 'waking' | 'ok' | 'fail'>('idle');
@@ -157,10 +158,24 @@ export const LoginScreen: React.FC<Props> = ({ navigation, route }) => {
 
         <ServerIssueBanner onDark />
         {shownError ? <Text accessibilityRole="alert" style={styles.errorText}>{shownError}</Text> : null}
-        <Pressable onPress={() => setServerModal(true)} accessibilityRole="button" hitSlop={8}>
-          <Text style={styles.serverText}>
-            {wake === 'waking' ? '⏳ Đang kết nối máy chủ (lần đầu có thể mất tới 1 phút)… ' : wake === 'ok' ? '● ' : wake === 'fail' ? '✕ Không kết nối được · ' : ''}
-            Máy chủ: {serverUrl || '(chưa có)'}{serverSource === 'auto' ? ' (cùng Wi-Fi)' : ''} · <Text style={styles.serverLink}>Đổi máy chủ</Text>
+        <Pressable onPress={() => setServerModal(true)} accessibilityRole="button" hitSlop={8} style={styles.serverBtn}>
+          <View
+            style={[
+              styles.serverDot,
+              {
+                backgroundColor:
+                  wake === 'ok' ? '#22C55E' : wake === 'waking' ? '#FBBF24' : '#FCA5A5',
+              },
+            ]}
+          />
+          <Text numberOfLines={1} style={styles.serverText}>
+            {wake === 'waking'
+              ? 'Đang kết nối máy chủ…'
+              : wake === 'fail' || !serverUrl
+                ? 'Chưa kết nối máy chủ'
+                : serverHost(serverUrl)}
+            {' · '}
+            <Text style={styles.serverLink}>Đổi máy chủ</Text>
           </Text>
         </Pressable>
         <ServerSettingsModal visible={serverModal} onClose={() => { setServerModal(false); setError(null); }} />
@@ -241,7 +256,9 @@ const styles = StyleSheet.create({
   roleChipActive: { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' },
   roleText: { fontFamily: FONTS.bold, fontSize: 13, color: '#FFFFFF' },
   roleTextActive: { color: '#5B050D' },
-  serverText: { fontFamily: FONTS.regular, fontSize: 11, color: "rgba(255,255,255,0.75)", textAlign: "center" },
+  serverBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.08)' },
+  serverDot: { width: 7, height: 7, borderRadius: 4 },
+  serverText: { fontFamily: FONTS.regular, fontSize: 12, color: "rgba(255,255,255,0.85)", textAlign: "center", flexShrink: 1 },
   serverLink: { fontFamily: FONTS.bold, color: "#FFFFFF", textDecorationLine: "underline" },
   quickRow: { flexDirection: "row", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 4 },
   quickChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.45)", backgroundColor: "rgba(255,255,255,0.08)" },

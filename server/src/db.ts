@@ -269,6 +269,19 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_doc ON rag_chunks(doc_id, chunk_index);
+CREATE TABLE IF NOT EXISTS qr_login_sessions (
+  id TEXT PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','confirmed','consumed','expired')),
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  acting_role TEXT,
+  token TEXT,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  confirmed_at INTEGER,
+  consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_qr_login_expires ON qr_login_sessions(expires_at);
 `;
 // Cột thêm sau (store_id, virtual_drive...) KHÔNG nằm trong CREATE TABLE: mọi DB — mới hay cũ — đi chung
 // một đường migrate() → không bao giờ có chuyện DB mới chạy được còn DB cũ thì lỗi "no such column".
@@ -538,6 +551,20 @@ const STATUS_TIME_COL: Partial<Record<OrderStatus, keyof OrderRow>> = {
 };
 
 export interface OrderEvent { id: number; orderId: string; at: number; actorId: number | null; actorRole: Actor; type: string; data: unknown }
+
+export type QrSessionStatus = 'pending' | 'confirmed' | 'consumed' | 'expired';
+export interface QrSessionRow {
+  id: string;
+  challenge: string;
+  status: QrSessionStatus;
+  user_id: number | null;
+  acting_role: Role | null;
+  token: string | null;
+  created_at: number;
+  expires_at: number;
+  confirmed_at: number | null;
+  consumed_at: number | null;
+}
 
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';     // bỏ I, O, 0, 1 dễ nhầm khi đọc qua điện thoại
 export function newOrderId(): string {
@@ -1045,6 +1072,70 @@ export class Store {
   /** Quyền riêng tư: chỉ giữ hành trình chi tiết trong N ngày (mặc định 30) sau khi đơn kết thúc. */
   purgeTracks(olderThanMs: number): number {
     return Number(this.db.prepare('DELETE FROM track_points WHERE at < ?').run(this.now() - olderThanMs).changes);
+  }
+
+  // ---------- QR login pairing ----------
+  createQrSession(ttlMs = 180_000): { qrId: string; challenge: string; expiresAt: number } {
+    const now = this.now();
+    const qrId = randomBytes(16).toString('base64url');
+    const challenge = randomBytes(16).toString('base64url');
+    const expiresAt = now + ttlMs;
+    this.db.prepare('DELETE FROM qr_login_sessions WHERE expires_at < ?').run(now - 24 * 3600_000);
+    this.db.prepare(
+      "INSERT INTO qr_login_sessions (id, challenge, status, created_at, expires_at) VALUES (?, ?, 'pending', ?, ?)"
+    ).run(qrId, challenge, now, expiresAt);
+    return { qrId, challenge, expiresAt };
+  }
+
+  private expireQrIfNeeded(row: QrSessionRow): QrSessionRow {
+    if ((row.status === 'pending' || row.status === 'confirmed') && this.now() >= row.expires_at) {
+      this.db.prepare("UPDATE qr_login_sessions SET status = 'expired', token = NULL WHERE id = ? AND status IN ('pending','confirmed')")
+        .run(row.id);
+      return { ...row, status: 'expired', token: null };
+    }
+    return row;
+  }
+
+  confirmQrSession(qrId: string, userId: number, actingRole: Role, token: string):
+    | { ok: true; expiresAt: number }
+    | { ok: false; reason: 'not_found' | 'expired' | 'already_used' } {
+    return this.tx(() => {
+      const raw = this.db.prepare('SELECT * FROM qr_login_sessions WHERE id = ?').get(qrId) as QrSessionRow | undefined;
+      if (!raw) return { ok: false, reason: 'not_found' };
+      const row = this.expireQrIfNeeded(raw);
+      if (row.status === 'expired') return { ok: false, reason: 'expired' };
+      if (row.status !== 'pending') return { ok: false, reason: 'already_used' };
+      const res = this.db.prepare(
+        "UPDATE qr_login_sessions SET status = 'confirmed', user_id = ?, acting_role = ?, token = ?, confirmed_at = ? WHERE id = ? AND status = 'pending'"
+      ).run(userId, actingRole, token, this.now(), qrId);
+      if (Number(res.changes) !== 1) return { ok: false, reason: 'already_used' };
+      return { ok: true, expiresAt: row.expires_at };
+    });
+  }
+
+  pollQrSession(qrId: string):
+    | { status: 'pending' | 'expired' | 'consumed'; expiresAt: number }
+    | { status: 'confirmed'; expiresAt: number; userId: number; actingRole: Role; token: string }
+    | null {
+    return this.tx(() => {
+      const raw = this.db.prepare('SELECT * FROM qr_login_sessions WHERE id = ?').get(qrId) as QrSessionRow | undefined;
+      if (!raw) return null;
+      const row = this.expireQrIfNeeded(raw);
+      if (row.status !== 'confirmed') return { status: row.status, expiresAt: row.expires_at };
+      const res = this.db.prepare(
+        "UPDATE qr_login_sessions SET status = 'consumed', token = NULL, consumed_at = ? WHERE id = ? AND status = 'confirmed'"
+      ).run(this.now(), qrId);
+      if (Number(res.changes) !== 1 || !row.token || !row.user_id) {
+        return { status: 'consumed', expiresAt: row.expires_at };
+      }
+      return {
+        status: 'confirmed',
+        expiresAt: row.expires_at,
+        userId: row.user_id,
+        actingRole: (row.acting_role ?? 'customer') as Role,
+        token: row.token,
+      };
+    });
   }
 
   // ---------- seed ----------

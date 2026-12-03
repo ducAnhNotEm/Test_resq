@@ -43,6 +43,7 @@ export class RealtimeClient implements TelemetryTransport {
   private ws: WsLike | null = null;
   private stateValue: ConnState = 'idle';
   private authed = false;
+  private sentAuth = false;
   private attempt = 0;
   private retryTimer: unknown = null;
   private watched = new Map<string, number>();                 // orderId → số người đang xem (ref-count)
@@ -143,14 +144,22 @@ export class RealtimeClient implements TelemetryTransport {
     try { ws = this.opts.createSocket(this.opts.url); } catch { this.scheduleRetry(); return; }
     this.ws = ws;
     this.authed = false;
-    ws.onopen = () => { ws.send(JSON.stringify({ type: 'auth', token: this.opts.token })); };
+    this.sentAuth = false;
+    ws.onopen = () => {
+      this.sentAuth = true;
+      ws.send(JSON.stringify({ type: 'auth', token: this.opts.token }));
+    };
     ws.onmessage = (ev) => this.onMessage(ev.data);
     ws.onerror = () => { /* onclose sẽ được gọi */ };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.authed = false;
-      if (ev.code === 4401) { this.setState('unauthorized'); return; }
+      if (ev.code === 4401) {
+        if (ev.reason === 'auth timeout' || !this.sentAuth) { this.scheduleRetry(); return; }
+        this.setState('unauthorized');
+        return;
+      }
       this.scheduleRetry();
     };
   }

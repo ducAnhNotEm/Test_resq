@@ -7,13 +7,24 @@ import {
   CarScreenIllustration,
   PhoneMockIllustration,
 } from '../../components/ResQBrandSvg';
+import { useAuth } from '../../context/AuthContext';
 import { AUTH_PALETTE, FONTS, METRICS, TYPOGRAPHY } from '../../theme/tokens';
 import { DeviceType, RootStackParamList } from '../../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DeviceSelection'>;
 
 export const DeviceSelectionScreen: React.FC<Props> = ({ navigation }) => {
+  const { setDeviceType } = useAuth();
   const [selectedDevice, setSelectedDevice] = useState<DeviceType>('phone');
+
+  const handleContinue = () => {
+    setDeviceType(selectedDevice);
+    if (selectedDevice === 'car') {
+      navigation.navigate('CarQrLogin');
+      return;
+    }
+    navigation.navigate('Login', { deviceType: 'phone' });
+  };
 
   return (
     <AuthHeroLayout>
@@ -70,7 +81,7 @@ export const DeviceSelectionScreen: React.FC<Props> = ({ navigation }) => {
 
         <View style={styles.ctaWrapper}>
           <Pressable
-            onPress={() => navigation.navigate('Login', { deviceType: selectedDevice })}
+            onPress={handleContinue}
             accessibilityRole="button"
             style={({ pressed }) => [
               styles.continueButton,

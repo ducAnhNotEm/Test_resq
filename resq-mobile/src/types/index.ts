@@ -130,6 +130,8 @@ export interface SupportLocation {
 export type RootStackParamList = {
   DeviceSelection: undefined;
   Login: { deviceType: DeviceType };
+  CarQrLogin: undefined;
+  QrScanner: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   GarageList: { issueId: IssueId; initialTab?: GarageType; support?: SupportLocation };
   RescueRequest: { issueId: IssueId; sos?: boolean; placeId?: string; placeName?: string; support?: SupportLocation; placePartner?: boolean; placePhone?: string | null };

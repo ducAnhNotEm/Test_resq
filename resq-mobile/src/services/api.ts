@@ -21,7 +21,7 @@ let onUnauthorized: (() => void) | null = null;
 export const setApiToken = (t: string | null) => { token = t; };
 export const setUnauthorizedHandler = (fn: (() => void) | null) => { onUnauthorized = fn; };
 
-export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs = 12_000): Promise<T> {
+export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, timeoutMs = 30_000): Promise<T> {
   const base = getApiUrl();
   if (!base) throw new ApiError(0, 'no_config', CONFIG_HELP);
   const ac = new AbortController();
@@ -426,6 +426,25 @@ export const configApi = {
 };
 
 type Session = { token: string; user: User };
+
+export interface QrCreateResponse {
+  qrId: string;
+  expiresAt: number;
+  qrPayload: string;
+}
+
+export interface QrStatusResponse {
+  status: 'pending' | 'confirmed' | 'expired' | 'consumed';
+  expiresAt?: number;
+  token?: string;
+  user?: User;
+}
+
+export interface QrConfirmResponse {
+  ok?: boolean;
+  status?: 'confirmed';
+}
+
 export const authApi = {
   /** Email HOẶC tên tài khoản. 60 s: server trên Render free có thể đang thức dậy. */
   login: (identifier: string, password: string, as?: Role) => api<Session>('POST', '/api/auth/login', loginBody(identifier, password, as), 60_000),
@@ -435,6 +454,12 @@ export const authApi = {
   switchRole: (as: Role) => api<Session>('POST', '/api/auth/switch', { as }),
   /** Đăng ký gara: tạo tài khoản + cửa hàng (+ ảnh). Ảnh base64 → cho thời gian dài hơn. */
   registerGarage: (f: GarageForm) => api<Session & { autoApproved: boolean }>('POST', '/api/auth/register-garage', f, 90_000),
+  /** Tạo phiên đăng nhập QR dùng một lần cho màn hình ô tô. 60 s phòng trường hợp máy chủ đang thức dậy. */
+  createQrSession: () => api<QrCreateResponse>('POST', '/api/auth/qr/create', {}, 60_000),
+  /** Kiểm tra trạng thái phiên QR (khi confirmed sẽ trả về token + user một lần duy nhất). */
+  getQrSessionStatus: (qrId: string) => api<QrStatusResponse>('GET', `/api/auth/qr/status?qrId=${encodeURIComponent(qrId)}`, undefined, 25_000),
+  /** Điện thoại đã đăng nhập xác nhận cấp quyền cho màn hình ô tô. */
+  confirmQrSession: (qrId: string) => api<QrConfirmResponse>('POST', '/api/auth/qr/confirm', { qrId }, 60_000),
 };
 
 export const storeApi = {

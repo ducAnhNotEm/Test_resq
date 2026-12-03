@@ -29,3 +29,16 @@ const SOURCE_LABEL: Record<string, string> = {
   expire: 'Hết hạn', request: 'Yêu cầu',
 };
 export const sourceLabel = (s: string) => SOURCE_LABEL[s] ?? s;
+
+/** Thứ tự ưu tiên xếp hạng theo bậc đối tác (cao → thấp). */
+export const PLAN_RANK: Record<StorePlan, number> = {
+  pre: 3,
+  gold: 2,
+  silver: 1,
+  free: 0,
+};
+
+/** Sắp xếp danh sách địa điểm/gara theo bậc (Pre → Vàng → Bạc → Free), giữ nguyên thứ tự trong cùng bậc. */
+export function sortPlacesByTier<T extends { plan?: StorePlan | null }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => PLAN_RANK[b.plan ?? 'free'] - PLAN_RANK[a.plan ?? 'free']);
+}

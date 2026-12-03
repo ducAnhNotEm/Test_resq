@@ -131,6 +131,13 @@ export const SettingsScreen: React.FC = () => {
           />
           <SettingsRow icon="bookmark-outline" title="Địa điểm đã lưu" subtitle="Nhà riêng, cơ quan, gara quen" onPress={() => navigation.navigate('SavedPlaces')} />
           <SettingsRow icon="time-outline" title="Lịch sử hoạt động" subtitle="Các yêu cầu cứu hộ bạn đã gửi" onPress={() => navigation.navigate('ActivityHistory')} />
+          <SettingsRow
+            icon="qr-code-outline"
+            tone="blue"
+            title="Liên kết màn hình ô tô (Quét QR)"
+            subtitle="Quét mã QR trên màn hình giải trí ô tô để đăng nhập"
+            onPress={() => navigation.navigate('QrScanner')}
+          />
         </SettingsSection>
 
         <SettingsSection title="Cài đặt chung">

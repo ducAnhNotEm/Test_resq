@@ -5,6 +5,7 @@ import {
   USERNAME_RE, customerFormErrors, loginBody, loginErrorMessage, normalizeUsername, validateCustomerForm, validateUsername,
 } from '../src/features/auth/validation.ts';
 import { alreadyGone } from '../src/features/account/accountLogic.ts';
+import { generateQrMatrix, parseQrPayload } from '../src/features/qr/qrPayload.ts';
 
 test('validateUsername: hợp lệ / quá ngắn / có @ / khoảng trắng / dấu / tên hệ thống; chữ hoa được chuẩn hóa', () => {
   for (const ok of ['gara.minh', 'abc', 'a1_b-c.d', 'Gara.Minh', '  minh99  ', 'x'.repeat(24)]) assert.equal(validateUsername(ok), null, ok);
@@ -54,4 +55,18 @@ test('alreadyGone: chỉ mã 404 RIÊNG mới là "đã xóa rồi"; 404 not_fou
   assert.equal(alreadyGone({ status: 404, code: 'not_found' }), false);
   assert.equal(alreadyGone({ status: 0, code: 'network' }), false);
   assert.equal(alreadyGone(null), false);
+});
+
+test('parseQrPayload & generateQrMatrix: đọc đúng qrId từ deep link, JSON, chuỗi thuần và tạo ma trận hợp lệ', () => {
+  assert.equal(parseQrPayload('resq://qr-login?qrId=abc-123_XYZ'), 'abc-123_XYZ');
+  assert.equal(parseQrPayload('https://resq.vn/qr?foo=1&qrId=sess_987654'), 'sess_987654');
+  assert.equal(parseQrPayload('{"qrId":"json_qr_01"}'), 'json_qr_01');
+  assert.equal(parseQrPayload('  raw_qr_token_123  '), 'raw_qr_token_123');
+  assert.equal(parseQrPayload('resq://server?url=https://example.com'), null);
+  assert.equal(parseQrPayload(''), null);
+  assert.equal(parseQrPayload('ab'), null);
+
+  const matrix = generateQrMatrix('resq://qr-login?qrId=test-123456');
+  assert.ok(matrix.size >= 21);
+  assert.equal(matrix.data.length, matrix.size * matrix.size);
 });

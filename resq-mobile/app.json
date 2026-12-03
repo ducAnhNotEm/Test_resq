@@ -3,10 +3,10 @@
     "name": "ResQ",
     "slug": "resq",
     "version": "3.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "vn.resq.mobile"
     },
     "android": {
@@ -30,6 +30,12 @@
         {
           "photosPermission": "ResQ cần truy cập ảnh để bạn tải ảnh cửa hàng (gara đối tác).",
           "cameraPermission": "ResQ cần camera để bạn chụp ảnh cửa hàng (gara đối tác)."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ResQ cần quyền camera để quét mã QR đăng nhập màn hình ô tô."
         }
       ],
       "expo-asset"

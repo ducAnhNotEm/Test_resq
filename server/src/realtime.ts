@@ -25,7 +25,7 @@ interface Client {
 }
 
 export const REALTIME_CONFIG = {
-  authTimeoutMs: 5000,
+  authTimeoutMs: 15_000,
   heartbeatMs: 20_000,
   ratePerS: 10,
   burst: 20,

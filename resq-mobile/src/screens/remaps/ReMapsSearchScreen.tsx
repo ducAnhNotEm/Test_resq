@@ -13,6 +13,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { LocationGate } from '../../components/LocationGate';
 import { PlaceCard } from '../../components/PlaceCard';
+import { sortPlacesByTier } from '../../components/PlanBadge';
 import { useAppTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { FONTS, METRICS, TYPOGRAPHY } from '../../theme/tokens';
@@ -128,18 +129,19 @@ export const ReMapsSearchScreen: React.FC = () => {
     } catch (e) { Alert.alert('Chưa lưu được', friendlyError(e)); }
   };
 
-  const pois = useMemo<MapPoi[] | null>(() => items?.map((p, i) => ({ id: p.id, pos: p.pos, cat: p.category, label: p.name, rank: i + 1 })) ?? null, [items]);
-  const sel = useMemo(() => items?.find(i => i.id === selected) ?? null, [items, selected]);
+  const tierSorted = useMemo(() => (items ? sortPlacesByTier(items) : null), [items]);
+  const pois = useMemo<MapPoi[] | null>(() => tierSorted?.map((p, i) => ({ id: p.id, pos: p.pos, cat: p.category, label: p.name, rank: i + 1 })) ?? null, [tierSorted]);
+  const sel = useMemo(() => tierSorted?.find(i => i.id === selected) ?? null, [tierSorted, selected]);
   // đường đi: tới địa điểm vừa chọn từ bản đồ, hoặc tới gara / trạm đang chọn
   const target = picked ? picked.pos : sel?.pos ?? null;
   const pv = useRoutePreview(fix?.pos ?? null, target);
   const label = cat ? CATEGORY_LABEL[cat].toLowerCase() : 'địa điểm';
 
   const ordered = useMemo(() => {
-    if (!items || !selected) return items;
-    const s = items.find(i => i.id === selected);
-    return s ? [s, ...items.filter(i => i.id !== selected)] : items;
-  }, [items, selected]);
+    if (!tierSorted || !selected) return tierSorted;
+    const s = tierSorted.find(i => i.id === selected);
+    return s ? [s, ...tierSorted.filter(i => i.id !== selected)] : tierSorted;
+  }, [tierSorted, selected]);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bgSurface }]}>
@@ -280,7 +282,7 @@ export const ReMapsSearchScreen: React.FC = () => {
           <PlaceCard
             key={p.id}
             item={p}
-            rank={(items?.findIndex(i => i.id === p.id) ?? 0) + 1}
+            rank={(tierSorted?.findIndex(i => i.id === p.id) ?? 0) + 1}
             highlighted={p.id === selected}
             onPress={() => navigation.navigate('PlaceDetail', { placeId: p.id, name: p.name, distanceM: p.distanceM, etaMin: p.etaMin })}
             onDirections={() => navigation.navigate('ReMapsNavigation', { destinationName: p.name, destCoords: p.pos })}

@@ -1,7 +1,7 @@
 // Màn "Cấp bậc & chất lượng" của gara: phần logic thuần (tóm tắt, gói được yêu cầu, thanh tiến độ).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { QUALITY_UI, pct, requestable, tierSummary } from '../src/features/garage/tierLogic.ts';
+import { QUALITY_UI, pct, requestable, sortPlacesByTier, tierSummary } from '../src/features/garage/tierLogic.ts';
 import type { StoreTierView } from '../src/services/api.ts';
 
 const view = (p: Partial<StoreTierView>): StoreTierView => ({
@@ -33,4 +33,17 @@ test('thanh tiến độ không vượt 0–100%; mọi trạng thái chất lư
   assert.equal(pct(0, 0), 100);
   for (const k of ['good', 'warning', 'at_risk', 'suspended'] as const) assert.ok(QUALITY_UI[k].title);
   assert.equal(QUALITY_UI.suspended.tone, 'red');
+});
+
+test('sortPlacesByTier: sắp xếp Pre → Vàng → Bạc → Free và giữ nguyên thứ tự trong cùng bậc', () => {
+  const input = [
+    { id: 'f1', plan: 'free' as const },
+    { id: 's1', plan: 'silver' as const },
+    { id: 'p1', plan: 'pre' as const },
+    { id: 'g1', plan: 'gold' as const },
+    { id: 'u1', plan: undefined },
+    { id: 'p2', plan: 'pre' as const },
+  ];
+  const sorted = sortPlacesByTier(input);
+  assert.deepEqual(sorted.map(x => x.id), ['p1', 'p2', 'g1', 's1', 'f1', 'u1']);
 });

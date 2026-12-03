@@ -122,19 +122,6 @@ export const QBinAssistantScreen: React.FC<Props> = ({ navigation }) => {
       if (res.placeIntent) {
         placeIntent = res.placeIntent;
       }
-      if (res.sources?.length) {
-        const grouped = new Map<string, number[]>();
-        for (const s of res.sources.slice(0, 4)) {
-          const pages = grouped.get(s.title) ?? [];
-          if (!pages.includes(s.pageNumber)) pages.push(s.pageNumber);
-          grouped.set(s.title, pages);
-        }
-        const refLine = Array.from(grouped.entries())
-          .slice(0, 2)
-          .map(([title, pages]) => `${title} (tr. ${pages.sort((a, b) => a - b).join(', ')})`)
-          .join('; ');
-        reply = `${reply}\n\nNguồn tham khảo: ${refLine}`;
-      }
     } catch {
       const localIntent = detectLocalPlaceIntent(trimmed);
       if (localIntent) {

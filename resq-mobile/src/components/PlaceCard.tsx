@@ -3,9 +3,9 @@ import React, { memo } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '../context/ThemeContext';
-import { FONTS, METRICS, SHADOWS, TYPOGRAPHY } from '../theme/tokens';
+import { FONTS, METRICS, TYPOGRAPHY } from '../theme/tokens';
 import { CATEGORY_LABEL, mediaUrl, type PlaceOpen, type RankedPlaceDto } from '../services/api';
-import { PlanBadge, planAccent } from './PlanBadge';
+import { PlanBadge, planCardBorder } from './PlanBadge';
 
 export const openLabel = (o: PlaceOpen): { text: string; color: string } => {
   if (o.state === 'open') return { text: o.minutesLeft && o.minutesLeft >= 1440 ? 'Mở 24 giờ' : 'Đang mở cửa', color: '#059669' };
@@ -29,16 +29,26 @@ interface Props {
 }
 
 export const PlaceCard = memo(function PlaceCard({ item, rank, onPress, onDirections, onSelect, selectLabel = 'Chọn', highlighted }: Props) {
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const open = openLabel(item.open);
   const cover = item.images[0];
-  const accent = planAccent(item.plan);
+  const tierBorder = planCardBorder(item.plan, isDark);
+
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${item.name}, ${fmtDistance(item.distanceM)}, ${open.text}`}
-      style={[styles.card, { backgroundColor: colors.bgCard, borderColor: highlighted ? colors.blue : accent ?? colors.borderSubtle }, accent && !highlighted ? { borderWidth: 1.5 } : null]}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          backgroundColor: colors.bgCard,
+          borderColor: highlighted ? colors.blue : (tierBorder.borderColor ?? colors.borderSubtle),
+          borderWidth: highlighted ? 3.5 : tierBorder.borderWidth,
+          boxShadow: tierBorder.boxShadow ?? '0 1px 3px rgba(0, 0, 0, 0.06)',
+        },
+        pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
+      ]}
     >
       <View style={styles.row}>
         <View style={[styles.thumb, { backgroundColor: colors.bgSubtle }]}>
@@ -110,7 +120,7 @@ export const PlaceCard = memo(function PlaceCard({ item, rank, onPress, onDirect
 });
 
 const styles = StyleSheet.create({
-  card: { borderRadius: METRICS.radiusCard, borderWidth: 1.5, padding: 12, gap: 10, ...SHADOWS.card },
+  card: { borderRadius: METRICS.radiusCard, borderCurve: 'continuous', padding: 12, gap: 10 },
   row: { flexDirection: 'row', gap: 12 },
   thumb: { width: 92, height: 92, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   thumbImg: { width: '100%', height: '100%' },

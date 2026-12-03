@@ -81,6 +81,7 @@ export function createApp(deps: AppDeps) {
   const loginLimiter = new AttemptLimiter();
   // đăng ký khách: chỉ ĐẾM LẦN TẠO THÀNH CÔNG (gõ sai form / email trùng không bị tính) — 10 tài khoản / giờ / IP
   const signupLimiter = new AttemptLimiter(10, 60 * 60_000);
+  const qrCreateLimiter = new AttemptLimiter(20, 10 * 60_000, () => store.now());
   const ipOf = (req: IncomingMessage) => clientIp(req, deps.trustProxyHops ?? 0);
   // Băm giả cho tài khoản KHÔNG tồn tại: thời gian trả lời như nhau → không dò được email / username nào có thật.
   const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'));
@@ -140,6 +141,43 @@ export function createApp(deps: AppDeps) {
   add('POST', '/api/auth/switch', ANY, ({ body, user }) => {
     const u = store.userById(user.id)!;
     return sessionFor(store, signer, u, actingRole(u, body.as));
+  });
+
+  // Đăng nhập chế độ ô tô qua mã QR (1 lần duy nhất)
+  add('POST', '/api/auth/qr/create', PUBLIC, ({ req }) => {
+    const ip = ipOf(req);
+    if (qrCreateLimiter.blocked(`ip:${ip}`)) {
+      throw new ApiError(429, 'too_many_requests', 'Tạo mã QR quá nhanh, thử lại sau ít phút');
+    }
+    qrCreateLimiter.fail(`ip:${ip}`);
+    const { qrId, expiresAt } = store.createQrSession(180_000);
+    return { qrId, expiresAt, qrPayload: `resq://qr-login?qrId=${qrId}` };
+  });
+
+  add('GET', '/api/auth/qr/status', PUBLIC, ({ query }) => {
+    const qrId = str(query.get('qrId'), 'qrId', { required: true, max: 128 })!;
+    const res = store.pollQrSession(qrId);
+    if (!res) throw new ApiError(404, 'qr_not_found', 'Mã QR không tồn tại');
+    if (res.status !== 'confirmed') return res;
+    const u = store.userById(res.userId);
+    if (!u || !u.active || !rolesOf(u).includes(res.actingRole)) {
+      throw new ApiError(401, 'unauthenticated', 'Tài khoản đã bị khóa hoặc không hợp lệ');
+    }
+    return { status: 'confirmed', expiresAt: res.expiresAt, token: res.token, user: meDto(store, u, res.actingRole) };
+  });
+
+  add('POST', '/api/auth/qr/confirm', ANY, ({ body, user }) => {
+    const qrId = str(body.qrId, 'qrId', { required: true, max: 128 })!;
+    const u = store.userById(user.id)!;
+    const role = body.as !== undefined ? actingRole(u, body.as) : user.role;
+    const token = signer.sign(u.id, role, 'car');
+    const res = store.confirmQrSession(qrId, u.id, role, token);
+    if (!res.ok) {
+      if (res.reason === 'not_found') throw new ApiError(404, 'qr_not_found', 'Mã QR không tồn tại');
+      if (res.reason === 'expired') throw new ApiError(410, 'qr_expired', 'Mã QR đã hết hạn');
+      throw new ApiError(409, 'qr_already_used', 'Mã QR đã được sử dụng');
+    }
+    return { ok: true, status: 'confirmed', expiresAt: res.expiresAt };
   });
 
   // kèm gara ReFix của nhân viên (tiêu đề app: "ĐỐI TÁC REFIX · GARA <tên>")

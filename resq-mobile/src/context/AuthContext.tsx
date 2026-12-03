@@ -11,19 +11,25 @@ import {
   type ApiSource,
 } from '../config';
 import { serverIssueOf, type ServerInfo, type ServerIssue } from '../features/server/compat';
+import type { DeviceType } from '../types';
 
 const STORAGE_KEY = 'resq.session.v1';
+const DEVICE_TYPE_KEY = 'resq.deviceType.v1';
 
 interface Session { token: string; user: User }
 
 interface AuthValue {
   status: 'loading' | 'signedOut' | 'signedIn';
   user: User | null;
+  deviceType: DeviceType;
+  setDeviceType: (next: DeviceType) => void;
   mapKey: string;
   serverUrl: string;
   serverSource: ApiSource;
   /** identifier: email HOẶC tên tài khoản. as: vai muốn dùng trên máy này (tài khoản gara: 'staff' hoặc 'customer'). */
   login: (identifier: string, password: string, as?: Role) => Promise<User>;
+  /** Hoàn tất đăng nhập bằng mã QR trên màn hình ô tô (luôn đặt deviceType = 'car'). */
+  completeQrLogin: (token: string, user: User) => Promise<void>;
   /** Khách tự đăng ký → vào thẳng Trang chủ. */
   registerCustomer: (f: CustomerForm) => Promise<User>;
   /** Đăng ký gara đối tác → vào thẳng vai nhân viên gara. */
@@ -50,19 +56,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   const [status, setStatus] = useState<AuthValue['status']>('loading');
+  const [deviceType, setDeviceTypeState] = useState<DeviceType>('phone');
   const [mapKey, setMapKey] = useState(ENV_MAP_KEY);
   const [demoMode, setDemoMode] = useState(false);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const serverUrl = useSyncExternalStore(subscribeApiUrl, getApiUrl, getApiUrl);
   const serverSource = useSyncExternalStore(subscribeApiUrl, getApiSource, getApiSource);
 
+  const setDeviceType = useCallback((next: DeviceType) => {
+    setDeviceTypeState(next);
+    void AsyncStorage.setItem(DEVICE_TYPE_KEY, next).catch(() => {});
+  }, []);
+
   const logout = useCallback(async () => {
     realtime.stop();
     setApiToken(null);
     sessionRef.current = null;
     setSession(null);
+    setDeviceTypeState('phone');
     setStatus('signedOut');
-    await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+    await Promise.all([
+      AsyncStorage.removeItem(STORAGE_KEY).catch(() => {}),
+      AsyncStorage.removeItem(DEVICE_TYPE_KEY).catch(() => {}),
+    ]);
   }, []);
 
   const activate = useCallback((s: Session) => {
@@ -104,7 +120,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (async () => {
       try {
         await loadSavedApiUrl();
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        const [raw, savedDevice] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          AsyncStorage.getItem(DEVICE_TYPE_KEY),
+        ]);
+        if (savedDevice === 'car' || savedDevice === 'phone') {
+          setDeviceTypeState(savedDevice);
+        }
         if (!raw) { setStatus('signedOut'); return; }
         const saved = JSON.parse(raw) as Session;
         setApiToken(saved.token);
@@ -166,6 +188,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return r.user;
   }, [save]);
 
+  const completeQrLogin = useCallback(async (token: string, user: User) => {
+    setDeviceType('car');
+    await save({ token, user });
+  }, [save, setDeviceType]);
+
   const registerCustomer = useCallback(async (f: CustomerForm) => {
     const r = await authApi.registerCustomer(f);
     await save(r);
@@ -201,10 +228,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo<AuthValue>(
     () => ({
-      status, user: session?.user ?? null, mapKey, serverUrl, serverSource, login, registerCustomer, logout, changeServer, registerGarage, switchRole, refreshMe, demoMode,
+      status, user: session?.user ?? null, deviceType, setDeviceType, mapKey, serverUrl, serverSource,
+      login, completeQrLogin, registerCustomer, logout, changeServer, registerGarage, switchRole, refreshMe, demoMode,
       serverInfo, serverIssue: serverIssueOf(serverInfo), refreshServerInfo,
     }),
-    [status, session, mapKey, serverUrl, serverSource, login, registerCustomer, logout, changeServer, registerGarage, switchRole, refreshMe, demoMode, serverInfo, refreshServerInfo],
+    [status, session, deviceType, setDeviceType, mapKey, serverUrl, serverSource, login, completeQrLogin, registerCustomer, logout, changeServer, registerGarage, switchRole, refreshMe, demoMode, serverInfo, refreshServerInfo],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

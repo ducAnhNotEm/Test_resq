@@ -18,7 +18,7 @@ class FakeSocket implements WsLike {
   // điều khiển từ test
   open() { this.readyState = 1; this.onopen?.({}); }
   recv(m: unknown) { this.onmessage?.({ data: JSON.stringify(m) }); }
-  drop(code = 1006) { this.readyState = 3; this.onclose?.({ code }); }
+  drop(code = 1006, reason?: string) { this.readyState = 3; this.onclose?.({ code, reason }); }
   types() { return this.sent.map(m => m.type); }
 }
 
@@ -87,6 +87,20 @@ test('server từ chối token (4401): dừng hẳn, không thử lại', () => 
   last().drop(4401);
   assert.equal(c.state, 'unauthorized');
   assert.equal(timers.length, 0);
+});
+
+test('server đóng 4401 do auth timeout hoặc trước khi mở socket: thử kết nối lại, không đăng xuất', () => {
+  const { c, timers, last } = setup();
+  c.start();
+  last().drop(4401);
+  assert.equal(c.state, 'reconnecting');
+  assert.equal(timers.length, 1);
+
+  timers[0].fn();
+  last().open();
+  last().drop(4408, 'auth timeout');
+  assert.equal(c.state, 'reconnecting');
+  assert.equal(timers.length, 2);
 });
 
 test('kick(): app quay lại foreground thì nối lại ngay, không chờ hết backoff', () => {
